@@ -504,7 +504,7 @@ function openEmbed(url,title,ret){
   embedReturn=ret||"gerScreen";
   document.getElementById("embedTitle").textContent=title;
   var fr=document.getElementById("embedFrame");
-  if(fr.getAttribute("data-src")!==url){ fr.src=url; fr.setAttribute("data-src",url); }
+  if(fr.getAttribute("data-src")!==url){ fr.src=url+(url.indexOf("?")>=0?"&":"?")+"v="+Date.now(); fr.setAttribute("data-src",url); }
   showScreen("embedScreen");
 }
 function salirEmbed(){ showScreen(embedReturn); }
