@@ -81,6 +81,16 @@ td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 .semtbl td.c,.semtbl th.c{text-align:center}
 .semtbl tr.cur td{background:#e633291a}
 .sempill{display:inline-block;width:72px;text-align:center;color:#fff;font-weight:800;font-size:11.5px;padding:2px 0;border-radius:12px}
+.hfcayuda{font-size:11.5px;color:var(--mut);background:#ffffff06;border-left:3px solid var(--line);padding:7px 12px;border-radius:6px;margin-bottom:10px;line-height:1.5}
+.hfcayuda b{color:var(--txt)}
+.htbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px}
+.htbl th{position:static;padding:8px 10px;font-size:9.5px;background:transparent}
+.htbl td{padding:6px 10px;height:30px}
+.htbl td.c,.htbl th.c{text-align:center}
+.htbl tr.grp td{background:#ffffff08;color:var(--mut);font-size:10px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;height:24px;padding:4px 10px}
+.htbl tr.tot td{background:#1b2230;font-weight:800}
+.hpill{display:inline-block;min-width:84px;text-align:center;color:#fff;font-weight:800;font-size:11px;padding:2px 8px;border-radius:12px}
+.hcellm{display:inline-block;min-width:46px;text-align:center;font-weight:700;padding:3px 6px;border-radius:6px}
 .semnota{font-size:10.5px;color:var(--mut);margin-top:10px}
 
 .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
@@ -182,21 +192,15 @@ td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 <section class="sec" id="s-hfc">
   <div class="kpis" id="kpisHfc"></div>
   <div class="card"><h3 id="tHfcEvo">HFC mensual 2023 → 2026</h3><div class="cwrap" style="height:320px"><canvas id="chHfcFull"></canvas></div></div>
-  <div class="card"><h3 id="tHfcPdv">Ranking de tiendas · Ritmo HFC</h3><div class="tscroll"><table id="tblHfcPdv"></table></div></div>
-  <div class="card"><h3 id="tHfcAse">Top 15 Asesores · HFC</h3><div id="rankHfcAse"></div></div>
-  <div class="card">
-    <h3 id="tHfcCmpVend">HFC por vendedor · Cierre mes anterior vs Avance mes actual</h3>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
-      <button id="hfcCmpTabMes" class="chip trend-tab-btn on" onclick="setHfcCmpVendModo('mes')">Por Mes</button>
-      <button id="hfcCmpTabDia" class="chip trend-tab-btn" onclick="setHfcCmpVendModo('dia')">Por Día</button>
-      <span id="hfcCmpDiaSelWrap" style="display:none;align-items:center;gap:6px">
-        <span style="font-size:12px;color:var(--mut)">Comparar hasta el día:</span>
-        <input type="number" id="hfcCmpDiaInput" min="1" max="31" value="1" style="width:60px;padding:6px 8px;border-radius:8px;border:1px solid #2a3344;background:#161d29;color:#eef2f7;font-size:13px">
-      </span>
-    </div>
-    <div id="hfcCmpNota"></div>
-    <div class="tscroll"><table id="tblHfcCmpVend"></table></div>
-  </div>
+  <div class="card"><h3 id="tHfcRitmo">Ritmo necesario por tienda</h3>
+    <div class="hfcayuda" id="ayRitmo"></div>
+    <div id="hfcRitmo"></div></div>
+  <div class="card"><h3 id="tHfcConv">Conversión a HFC por tienda</h3>
+    <div class="hfcayuda" id="ayConv"></div>
+    <div id="hfcConv"></div></div>
+  <div class="card"><h3 id="tHfcMatriz">HFC por tienda · mes a mes</h3>
+    <div class="hfcayuda" id="ayMatriz"></div>
+    <div id="hfcMatriz"></div></div>
 </section>
 
 <section class="sec" id="s-evolucion">
@@ -1798,41 +1802,145 @@ function renderHfc(){
     options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt(c.raw)+' uds'}}},
     scales:{x:{ticks:{maxRotation:90,font:{size:9}}},y:{ticks:{callback:v=>fmt(v)}}}}});
 
-  // ranking de tiendas por ritmo HFC
-  document.getElementById('tHfcPdv').textContent=`Ranking de tiendas · Ritmo HFC · ${periodoLabel()}${diaLabel}`;
-  const daRef = filtroDiaActivo() ? F.dia : (esMesActualSolo()? DATA.maxDia : diasMes(F.mes.length===1?F.mes[0]:refM));
-  const META_DIA=20;
-  const diasTotalesMes = diasMes(refM);
-  const diasRestantes = (esMesActualSolo()||filtroDiaActivo())? Math.max(diasTotalesMes-daRef,0) : 0;
-  let rowsHfc='<tr><th>Tienda</th><th class="r">HFC</th><th class="r">Ritmo/día</th><th class="r">Proyección</th><th>Estado</th><th class="r">Sugerido/día</th></tr>';
-  const tiendasHfc=selPdvs().map(p=>({
-    p,
-    h: filtroDiaActivo() ? hfcDiaPdv(p) : opsCountFor(refA,refM,'HFC',p)
-  })).filter(t=>t.h>0)
-    .map(t=>({...t,ritmo:t.h/daRef,proy: proyDia(t.h)}))
-    .sort((x,y)=>y.ritmo-x.ritmo);
-  tiendasHfc.forEach(t=>{
-    const metaMes = hfcMetaPdv(pdvShort(t.p));
-    let est;
-    if(metaMes){ const r=t.proy/metaMes; est = r>=1?'<span class="pill pv">EN META</span>': r>=0.7?'<span class="pill pa">EN RIESGO</span>':'<span class="pill pr">CRÍTICO</span>'; }
-    else est='<span class="pill">s/ meta</span>';
-    let sugerido='—';
-    if((esMesActualSolo()||filtroDiaActivo()) && metaMes){
-      const faltan=metaMes-t.h;
-      if(faltan<=0) sugerido='<span class="pill pv">Meta cumplida</span>';
-      else if(diasRestantes>0) sugerido=Math.ceil(faltan/diasRestantes)+'/día';
-      else sugerido='—';
-    }
-    rowsHfc+=`<tr><td>${pdvShort(t.p)}</td><td class="r"><b>${t.h}</b></td><td class="r">${t.ritmo.toFixed(1)}</td><td class="r">${fmt(Math.round(t.proy))}</td><td>${est}</td><td class="r">${sugerido}</td></tr>`;
-  });
-  document.getElementById('tblHfcPdv').innerHTML=rowsHfc;
+  renderHfcTiendas();
+}
 
-  // top 15 asesores por HFC
-  document.getElementById('tHfcAse').textContent=`Top 15 Asesores · HFC · ${periodoLabel()}${diaLabel}`;
-  const list=aseAgg().filter(x=>x.hfc>0);
-  const byHfc=[...list].sort((a,b)=>b.hfc-a.hfc).slice(0,15);
-  document.getElementById('rankHfcAse').innerHTML = byHfc.length? rankHTML(byHfc,'hfc',fmt) : '<div style="color:var(--mut);padding:10px">Sin detalle de HFC por asesor disponible desde 2025.</div>';
-  renderHfcCmpVend();
+
+// ===================== HFC POR TIENDA: RITMO NECESARIO · CONVERSIÓN · MES A MES =====================
+// Orden de grupos: Tiendas → TPC San Felipe → MM Recargas → Multimarca → otros canales
+function grupoPdv(p){
+  const n=String(p).toLowerCase();
+  if(n.includes('san felipe')) return 1;
+  if(n.includes('recarga')) return 2;
+  if(n.includes('multimarca')) return 3;
+  if(/^(campo|call cent|otros|hfc|no reportado|freelancer)/.test(n)) return 4;
+  return 0;
+}
+const GRUPO_NOM=['Tiendas','TPC San Felipe','Recargas','Multimarca','Otros canales'];
+function ordenarPorGrupo(list,key){
+  return list.sort((x,y)=> (grupoPdv(x.p)-grupoPdv(y.p)) || (y[key]-x[key]) );
+}
+function filasConGrupo(list,cols,rowFn){
+  let h='', g=-1;
+  list.forEach(t=>{ const gg=grupoPdv(t.p); if(gg!==g){ g=gg; h+=`<tr class="grp"><td colspan="${cols}">${GRUPO_NOM[gg]}</td></tr>`; } h+=rowFn(t); });
+  return h;
+}
+function renderHfcTiendas(){
+  if(!document.getElementById('hfcRitmo')) return;
+  const [ra,rm]=refAnioMes(); const [pa,pm]=prevMes(ra,rm);
+  const enCurso = esMesActualSolo() || filtroDiaActivo();
+  const dA = enCurso ? diasAvanceEfectivo() : diasMes(rm);
+  const dTot = diasMes(rm), dRest = enCurso ? Math.max(dTot-dA,0) : 0;
+  const mA=MESES[pm-1], mB=MESES[rm-1];
+  const pdvs = selPdvs().filter(p=>DATA.pdvs.includes(p));
+  const soloPre = prepagoSolo();
+  const hAct = p => soloPre?0 : (filtroDiaActivo()? hfcDiaPdv(p) : opsCountFor(ra,rm,'HFC',p));
+
+  // ---------- 1) RITMO NECESARIO ----------
+  document.getElementById('tHfcRitmo').textContent = `Ritmo necesario por tienda · ${mB} ${ra}`+(enCurso?` · día ${dA} de ${dTot}`:' (cerrado)');
+  document.getElementById('ayRitmo').innerHTML = enCurso
+    ? `<b>Cómo leerlo:</b> el <b>objetivo</b> es la meta HFC de la tienda (si tiene) o, si no, igualar el cierre de ${mA}. <b>Va a</b> = HFC por día que lleva hoy. <b>Necesita</b> = HFC por día que debe vender en los ${dRest} días que quedan para llegar al objetivo. Si "Va a" es menor que "Necesita", la tienda se queda corta: ahí hay que empujar.`
+    : `<b>Mes cerrado:</b> se muestra cómo terminó cada tienda frente a su objetivo (meta o cierre de ${mA}).`;
+  const r1 = pdvs.map(p=>{
+    const h=hAct(p), prevC=soloPre?0:opsCountFor(pa,pm,'HFC',p);
+    const meta=hfcMetaPdv(pdvShort(p));
+    const obj = meta || prevC;
+    const va = dA>0? h/dA : 0;
+    const falta = Math.max(obj-h,0);
+    const nec = dRest>0? falta/dRest : 0;
+    const proy = enCurso && dA>0 ? h/dA*dTot : h;
+    return {p,h,prevC,meta,obj,va,nec,falta,proy};
+  }).filter(t=>t.h>0||t.obj>0);
+  ordenarPorGrupo(r1,'obj');
+  function estado(t){
+    if(!t.obj) return '<span style="color:var(--mut)">–</span>';
+    if(t.h>=t.obj) return '<span class="hpill" style="background:#1f8a3f">✔ LOGRADO</span>';
+    if(!enCurso) return '<span class="hpill" style="background:#c0392b">NO LLEGÓ</span>';
+    const r = t.nec>0? t.va/t.nec : 1;
+    if(r>=1) return '<span class="hpill" style="background:#1f8a3f">VA BIEN</span>';
+    if(r>=0.7) return '<span class="hpill" style="background:#b7791f">AJUSTAR</span>';
+    return '<span class="hpill" style="background:#c0392b">EN RIESGO</span>';
+  }
+  let h1=`<table class="htbl"><colgroup><col style="width:20%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:11%"><col style="width:10%"><col style="width:14%"></colgroup>
+    <tr><th>Tienda</th><th class="r">Objetivo</th><th class="r">Lleva</th><th class="r">Faltan</th><th class="r">Va a (x día)</th><th class="r">Necesita (x día)</th><th class="r">Proyección</th><th class="c">Estado</th></tr>`;
+  h1+=filasConGrupo(r1,8,t=>`<tr><td><b>${pdvShort(t.p)}</b></td>
+      <td class="r">${t.obj? fmt(t.obj)+` <small style="color:var(--mut)">${t.meta?'meta':mA}</small>`:'–'}</td>
+      <td class="r"><b>${fmt(t.h)}</b></td><td class="r">${t.obj? fmt(t.falta):'–'}</td>
+      <td class="r">${enCurso? t.va.toFixed(1):'–'}</td>
+      <td class="r" style="font-weight:800;color:${enCurso&&t.nec>t.va?'var(--rojo2)':'var(--verde)'}">${enCurso&&t.obj? (t.falta>0? t.nec.toFixed(1):'0') :'–'}</td>
+      <td class="r">${fmt(Math.round(t.proy))}</td><td class="c">${estado(t)}</td></tr>`);
+  const T1=r1.reduce((o,t)=>{o.obj+=t.obj;o.h+=t.h;o.falta+=t.falta;o.proy+=t.proy;return o;},{obj:0,h:0,falta:0,proy:0});
+  const vaT = dA>0? T1.h/dA:0, necT = dRest>0? Math.max(T1.obj-T1.h,0)/dRest:0;
+  h1+=`<tr class="tot"><td>TOTAL</td><td class="r">${fmt(T1.obj)}</td><td class="r">${fmt(T1.h)}</td><td class="r">${fmt(Math.max(T1.obj-T1.h,0))}</td><td class="r">${enCurso?vaT.toFixed(1):'–'}</td><td class="r">${enCurso?necT.toFixed(1):'–'}</td><td class="r">${fmt(Math.round(T1.proy))}</td><td></td></tr></table>`;
+  document.getElementById('hfcRitmo').innerHTML = r1.length? h1 : '<div style="color:var(--mut);padding:10px">Sin datos en el periodo.</div>';
+
+  // ---------- 2) CONVERSIÓN ----------
+  const lineas = (a,m,p) => opsCountFor(a,m,'Portabilidad',p)+opsCountFor(a,m,'Renovación',p)+opsCountFor(a,m,'Porta - AD',p);
+  const r2 = pdvs.map(p=>{
+    const porta=opsCountFor(ra,rm,'Portabilidad',p)+opsCountFor(ra,rm,'Porta - AD',p), reno=opsCountFor(ra,rm,'Renovación',p);
+    const lin=porta+reno, h=soloPre?0:opsCountFor(ra,rm,'HFC',p);
+    const conv = lin>0? h/lin : null;
+    const linP=lineas(pa,pm,p), hP=opsCountFor(pa,pm,'HFC',p);
+    const convP = linP>0? hP/linP : null;
+    return {p,porta,reno,lin,h,conv,convP};
+  }).filter(t=>t.lin>0||t.h>0);
+  const totLin=r2.reduce((s,t)=>s+t.lin,0), totH=r2.reduce((s,t)=>s+t.h,0);
+  const prom = totLin>0? totH/totLin : 0;
+  r2.forEach(t=>{ t.oport = (t.lin>0 && t.conv<prom)? Math.round(t.lin*prom - t.h) : 0; });
+  ordenarPorGrupo(r2,'lin');
+  document.getElementById('tHfcConv').textContent = `Conversión a HFC por tienda · ${mB} ${ra}`;
+  document.getElementById('ayConv').innerHTML = `<b>Cómo leerlo:</b> de cada 100 portas + renos que vende la tienda, ¿cuántas se llevan también HFC? El <b>promedio de la empresa</b> este mes es <b>${(prom*100).toFixed(1)}%</b>. <span style="color:var(--verde);font-weight:700">Verde</span> = igual o mejor que el promedio, <span style="color:var(--ambar);font-weight:700">ámbar</span> = un poco por debajo, <span style="color:var(--rojo2);font-weight:700">rojo</span> = muy por debajo (venden líneas pero no ofrecen HFC). <b>Oportunidad</b> = HFC que ganaría la tienda si convirtiera al promedio.`;
+  function convPill(c){
+    if(c==null) return '<span style="color:var(--mut)">–</span>';
+    const bg = c>=prom? '#1f8a3f' : c>=prom*0.7? '#b7791f' : '#c0392b';
+    return `<span class="hpill" style="background:${bg};min-width:64px">${(c*100).toFixed(1)}%</span>`;
+  }
+  function convVar(c,cp){
+    if(c==null||cp==null) return '<span style="color:var(--mut)">–</span>';
+    const d=(c-cp)*100; if(Math.abs(d)<0.05) return '<span style="color:var(--mut)">= 0 pts</span>';
+    return `<b style="color:${d>0?'var(--verde)':'var(--rojo2)'}">${d>0?'▲':'▼'} ${Math.abs(d).toFixed(1)} pts</b>`;
+  }
+  let h2=`<table class="htbl"><colgroup><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:10%"><col style="width:12%"><col style="width:12%"><col style="width:10%"></colgroup>
+    <tr><th>Tienda</th><th class="r">Portas</th><th class="r">Renos</th><th class="r">Total líneas</th><th class="r">HFC</th><th class="c">Conversión</th><th class="r">vs ${mA}</th><th class="r">Oportunidad</th></tr>`;
+  h2+=filasConGrupo(r2,8,t=>`<tr><td><b>${pdvShort(t.p)}</b></td><td class="r">${fmt(t.porta)}</td><td class="r">${fmt(t.reno)}</td><td class="r"><b>${fmt(t.lin)}</b></td><td class="r"><b>${fmt(t.h)}</b></td>
+      <td class="c">${convPill(t.conv)}</td><td class="r">${convVar(t.conv,t.convP)}</td>
+      <td class="r">${t.oport>0? `<b style="color:var(--ambar)">+${t.oport} HFC</b>`:'<span style="color:var(--mut)">–</span>'}</td></tr>`);
+  const totOp=r2.reduce((s,t)=>s+t.oport,0);
+  h2+=`<tr class="tot"><td>TOTAL</td><td class="r">${fmt(r2.reduce((s,t)=>s+t.porta,0))}</td><td class="r">${fmt(r2.reduce((s,t)=>s+t.reno,0))}</td><td class="r">${fmt(totLin)}</td><td class="r">${fmt(totH)}</td><td class="c">${convPill(totLin?prom:null)}</td><td></td><td class="r">${totOp>0?`<b style="color:var(--ambar)">+${totOp} HFC</b>`:''}</td></tr></table>`;
+  document.getElementById('hfcConv').innerHTML = r2.length? h2 : '<div style="color:var(--mut);padding:10px">Sin datos en el periodo.</div>';
+
+  // ---------- 3) MATRIZ MES A MES (6 meses) ----------
+  const meses=[]; { let a=ra,m=rm; for(let i=0;i<6;i++){ meses.unshift([a,m]); [a,m]=prevMes(a,m); } }
+  const [ba,bm]=prevMes(meses[0][0],meses[0][1]);
+  const r3 = pdvs.map(p=>{
+    const vals = meses.map(([a,m])=>{
+      const v=soloPre?0:opsCountFor(a,m,'HFC',p);
+      const cur = a===DATA.anioActual && m===DATA.mesActual;
+      const da = cur? diasAvanceEfectivo():0;
+      return cur && da>0 ? v/da*diasMes(m) : v;
+    });
+    const base = soloPre?0:opsCountFor(ba,bm,'HFC',p);
+    return {p,vals,base,ult:vals[vals.length-1],tot:vals.reduce((s,v)=>s+v,0)};
+  }).filter(t=>t.tot>0);
+  ordenarPorGrupo(r3,'ult');
+  document.getElementById('tHfcMatriz').textContent = `HFC por tienda · últimos 6 meses`;
+  const hayCur = meses.some(([a,m])=>a===DATA.anioActual&&m===DATA.mesActual);
+  document.getElementById('ayMatriz').innerHTML = `<b>Cómo leerlo:</b> cada casilla es el HFC de la tienda en ese mes. <span style="color:var(--verde);font-weight:700">Verde</span> = vendió más que el mes anterior, <span style="color:var(--rojo2);font-weight:700">rojo</span> = vendió menos. Si una tienda tiene varios rojos seguidos, viene cayendo.${hayCur?` El mes en curso muestra la <b>proyección al cierre</b> (marcado con *).`:''}`;
+  function celda(v,prev){
+    const bg = prev==null||prev===0 ? (v>0?'#1f8a3f55':'transparent') : v>prev? '#1f8a3f55' : v<prev? '#c0392b55' : '#8b97a833';
+    return `<span class="hcellm" style="background:${bg}">${fmt(Math.round(v))}</span>`;
+  }
+  const wM = Math.floor(70/6);
+  let h3=`<table class="htbl"><colgroup><col style="width:22%">${meses.map(()=>`<col style="width:${wM}%">`).join('')}<col style="width:8%"></colgroup>
+    <tr><th>Tienda</th>${meses.map(([a,m])=>`<th class="c">${MESES[m-1]} ${String(a).slice(2)}${a===DATA.anioActual&&m===DATA.mesActual?'*':''}</th>`).join('')}<th class="c">Tendencia</th></tr>`;
+  h3+=filasConGrupo(r3,8,t=>{
+    const f=t.vals[0], l=t.vals[t.vals.length-1];
+    const tend = l>f*1.05? '<b style="color:var(--verde)">▲ sube</b>' : l<f*0.95? '<b style="color:var(--rojo2)">▼ baja</b>' : '<b style="color:var(--mut)">= estable</b>';
+    return `<tr><td><b>${pdvShort(t.p)}</b></td>${t.vals.map((v,i)=>`<td class="c">${celda(v, i===0? t.base : t.vals[i-1])}</td>`).join('')}<td class="c">${tend}</td></tr>`;
+  });
+  const totV = meses.map((_,i)=>r3.reduce((s,t)=>s+t.vals[i],0)), totB=r3.reduce((s,t)=>s+t.base,0);
+  h3+=`<tr class="tot"><td>TOTAL</td>${totV.map((v,i)=>`<td class="c">${celda(v, i===0? totB : totV[i-1])}</td>`).join('')}<td></td></tr></table>`;
+  document.getElementById('hfcMatriz').innerHTML = r3.length? h3 : '<div style="color:var(--mut);padding:10px">Sin datos.</div>';
 }
 
 // ===================== MIX FIJA =====================
@@ -2359,6 +2467,7 @@ function setHfcCmpVendModo(m){
 }
 function renderHfcCmpVend(){
   const tbl = document.getElementById('tblHfcCmpVend');
+  if(!tbl) return;
   const nota = document.getElementById('hfcCmpNota');
   if(!tbl) return;
   const [refA, refM] = refAnioMes();
