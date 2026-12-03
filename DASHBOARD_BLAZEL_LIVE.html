@@ -1473,30 +1473,96 @@ function renderResumen(){
     backgroundColor:['#e63329','#4aa3ff','#2ecc71','#f5b041','#39d0d8','#9b59b6','#8b97a8'],borderColor:'#161b22',borderWidth:3}]},
     options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:12,font:{size:11}}}}}});
 
-  // semáforo tiendas
-  document.getElementById('tSemaforo').textContent=`Semáforo por tienda · ${periodoLabel()}${diaLabel}`;
-  let rows='<tr><th>Tienda</th><th class="r">Cargo Fijo</th><th class="r">Proyección</th><th class="r">HFC</th><th class="r">Proy. HFC</th><th class="r">HFC/día</th><th class="r">MIX FIJA</th><th>Estado</th></tr>';
-  const tiendas=selPdvs().filter(p=>DATA.pdvs.includes(p));
-  const list=tiendas.map(p=>{
-    const c = filtroDiaActivo() ? cargoSumDiaPdv(p) : cargoSumPdv(p);
-    const h = filtroDiaActivo() ? hfcDiaPdv(p) : (opsAllPdv(p)['HFC']||0);
-    const o=opsAllPdv(p);
-    const post2=Object.values(o).reduce((x,y)=>x+y,0);
-    const mx=mixFijaPdv(p);
-    return {p,c,h,post2,mx};
-  }).filter(t=>t.c>0||t.post2>0).sort((x,y)=>y.c-x.c);
-  const daRef = diasAvanceEfectivo();
-  list.forEach(t=>{
-    const proyC = proyDia(t.c);
-    const proyH = proyDia(t.h);
-    const ritmo=daRef>0?t.h/daRef:0;
-    const metaH=hfcMetaPdv(pdvShort(t.p));
-    let est;
-    if(metaH){ const r=proyH/metaH; est = r>=1?'<span class="pill pv">EN META</span>': r>=0.7?'<span class="pill pa">EN RIESGO</span>':'<span class="pill pr">CRÍTICO</span>'; }
-    else { est='<span class="pill">s/ meta</span>'; }
-    rows+=`<tr><td>${pdvShort(t.p)}</td><td class="r">S/ ${fmt(t.c)}</td><td class="r">S/ ${fmt(proyC)}</td><td class="r">${t.h}</td><td class="r"><b>${fmt(Math.round(proyH))}</b></td><td class="r">${ritmo.toFixed(1)}</td><td class="r">${t.mx!=null?pct(t.mx):'—'}</td><td>${est}</td></tr>`;
-  });
-  document.getElementById('tblSem').innerHTML=rows;
+  // semáforo tiendas — comparación MES vs MES ANTERIOR (Cargo Fijo y HFC) por tienda
+  {
+    const [sa,sm] = refAnioMes();
+    const [spa,spm] = prevMes(sa,sm);
+    const enCurso = esMesActualSolo();
+    // corte de día: si el mes está en curso se compara a DÍAS IGUALES (mes anterior hasta el mismo día)
+    const diaCut = enCurso ? (filtroDiaActivo()? F.dia : DATA.maxDia) : 0;
+    const hayDiaPrev = enCurso && DATA.cargoDia && DATA.cargoDia.length>0 && spa===sa;
+    const soloPre = prepagoSolo();
+    function alDia(mes,pdv,col){ let s=0; for(const r of DATA.cargoDia){ if(r[0]===mes && r[1]<=diaCut && r[2]===pdv) s+=r[col]; } return s; }
+    const cfCur  = p => soloPre?0 : (enCurso && DATA.cargoDia && DATA.cargoDia.length ? alDia(sm,p,3) : cargoSumFor(sa,sm,p));
+    const hfCur  = p => soloPre?0 : (enCurso && DATA.cargoDia && DATA.cargoDia.length ? alDia(sm,p,4) : opsCountFor(sa,sm,'HFC',p));
+    const cfPrev = p => soloPre?0 : (hayDiaPrev ? alDia(spm,p,3) : cargoSumFor(spa,spm,p));
+    const hfPrev = p => soloPre?0 : (hayDiaPrev ? alDia(spm,p,4) : opsCountFor(spa,spm,'HFC',p));
+    const cfPrevCierre = p => soloPre?0 : cargoSumFor(spa,spm,p);
+    const hfPrevCierre = p => soloPre?0 : opsCountFor(spa,spm,'HFC',p);
+    const totDias = diasMes(sm);
+    const proyX = v => (enCurso && diaCut>0) ? v/diaCut*totDias : v;
+
+    const mA = MESES[spm-1], mB = MESES[sm-1];
+    const lblPrev = hayDiaPrev ? `${mA} al día ${diaCut}` : `${mA} (mes completo)`;
+    const lblCur  = enCurso ? `${mB} al día ${diaCut}` : `${mB}`;
+
+    const tiendas=selPdvs().filter(p=>DATA.pdvs.includes(p));
+    const list=tiendas.map(p=>{
+      const c=cfCur(p), cp=cfPrev(p), h=hfCur(p), hp=hfPrev(p);
+      return {p,c,cp,h,hp,pc:proyX(c),ph:proyX(h),cpc:cfPrevCierre(p),hpc:hfPrevCierre(p)};
+    }).filter(t=>t.c>0||t.cp>0||t.h>0||t.hp>0).sort((x,y)=>y.c-x.c);
+
+    // variación % con flecha y color
+    function varCell(cur,prev){
+      if(!prev){ return cur>0 ? '<span class="pill pv">NUEVO</span>' : '<span style="color:var(--mut)">–</span>'; }
+      const d=(cur-prev)/prev*100;
+      if(Math.abs(d)<0.05) return '<span class="pill" style="background:#8b97a833;color:#c9d1dc">= 0%</span>';
+      const up=d>0;
+      return `<span class="pill ${up?'pv':'pr'}">${up?'▲':'▼'} ${Math.abs(d).toFixed(1)}%</span>`;
+    }
+    function smallVar(cur,prev){
+      if(!prev) return '';
+      const d=(cur-prev)/prev*100, up=d>=0;
+      return ` <small style="color:${up?'var(--verde)':'var(--rojo2)'};font-weight:700">${up?'▲':'▼'}${Math.abs(d).toFixed(0)}%</small>`;
+    }
+    function contar(key,keyPrev){
+      let sube=0,baja=0,igual=0;
+      list.forEach(t=>{ const a=t[key], b=t[keyPrev]; if(a===0&&b===0) return;
+        if(a>b) sube++; else if(a<b) baja++; else igual++; });
+      return {sube,baja,igual};
+    }
+    const kC=contar('c','cp'), kH=contar('h','hp');
+    const T = list.reduce((o,t)=>{ o.c+=t.c;o.cp+=t.cp;o.h+=t.h;o.hp+=t.hp;o.pc+=t.pc;o.ph+=t.ph;o.cpc+=t.cpc;o.hpc+=t.hpc; return o; },{c:0,cp:0,h:0,hp:0,pc:0,ph:0,cpc:0,hpc:0});
+
+    document.getElementById('tSemaforo').textContent=`Semáforo por tienda · ${mB} vs ${mA}${enCurso?' · a días iguales (al día '+diaCut+')':''}`;
+
+    const chip=(t,k,tot)=>`<div style="flex:1;min-width:260px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 14px">
+        <div style="font-size:10px;letter-spacing:1px;color:var(--mut);text-transform:uppercase;font-weight:700;margin-bottom:6px">${t}</div>
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px">
+          <span style="color:var(--verde);font-weight:800">▲ ${k.sube} ${k.sube===1?'tienda sube':'tiendas suben'}</span>
+          <span style="color:var(--rojo2);font-weight:800">▼ ${k.baja} ${k.baja===1?'tienda baja':'tiendas bajan'}</span>
+          ${k.igual?`<span style="color:var(--mut);font-weight:700">= ${k.igual} igual</span>`:''}
+          <span style="margin-left:auto">Total: ${tot}</span>
+        </div></div>`;
+    let resumen = `<div id="semResumen" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">`
+      + chip('Cargo Fijo · '+mB+' vs '+mA, kC, varCell(T.c,T.cp))
+      + chip('HFC · '+mB+' vs '+mA, kH, varCell(T.h,T.hp))
+      + `</div>`;
+
+    const bl='border-left:2px solid var(--line)';
+    let rows=`<tr><th rowspan="2" style="vertical-align:bottom">Tienda</th>
+      <th colspan="4" style="text-align:center;color:#e63329;font-size:11px;${bl}">CARGO FIJO</th>
+      <th colspan="4" style="text-align:center;color:#4aa3ff;font-size:11px;${bl}">HFC</th></tr>
+      <tr style="position:sticky;top:30px">
+      <th class="r" style="${bl};top:30px">${lblPrev}</th><th class="r" style="top:30px">${lblCur}</th><th class="r" style="top:30px">Var %</th><th class="r" style="top:30px">${enCurso?'Proy. cierre':'Cierre'} vs ${mA}</th>
+      <th class="r" style="${bl};top:30px">${lblPrev}</th><th class="r" style="top:30px">${lblCur}</th><th class="r" style="top:30px">Var %</th><th class="r" style="top:30px">${enCurso?'Proy. cierre':'Cierre'} vs ${mA}</th></tr>`;
+    list.forEach(t=>{
+      rows+=`<tr><td><b>${pdvShort(t.p)}</b></td>
+        <td class="r" style="${bl};color:var(--mut)">S/ ${fmt(t.cp)}</td><td class="r"><b>S/ ${fmt(t.c)}</b></td><td class="r">${varCell(t.c,t.cp)}</td>
+        <td class="r">${enCurso? 'S/ '+fmt(Math.round(t.pc))+smallVar(t.pc,t.cpc) : '—'}</td>
+        <td class="r" style="${bl};color:var(--mut)">${fmt(t.hp)}</td><td class="r"><b>${fmt(t.h)}</b></td><td class="r">${varCell(t.h,t.hp)}</td>
+        <td class="r">${enCurso? fmt(Math.round(t.ph))+smallVar(t.ph,t.hpc) : '—'}</td></tr>`;
+    });
+    rows+=`<tr style="background:#1b2230;font-weight:800"><td>TOTAL</td>
+      <td class="r" style="${bl}">S/ ${fmt(T.cp)}</td><td class="r">S/ ${fmt(T.c)}</td><td class="r">${varCell(T.c,T.cp)}</td>
+      <td class="r">${enCurso? 'S/ '+fmt(Math.round(T.pc))+smallVar(T.pc,T.cpc) : '—'}</td>
+      <td class="r" style="${bl}">${fmt(T.hp)}</td><td class="r">${fmt(T.h)}</td><td class="r">${varCell(T.h,T.hp)}</td>
+      <td class="r">${enCurso? fmt(Math.round(T.ph))+smallVar(T.ph,T.hpc) : '—'}</td></tr>`;
+    const tbl=document.getElementById('tblSem');
+    const old=document.getElementById('semResumen'); if(old) old.remove();
+    tbl.parentElement.insertAdjacentHTML('beforebegin', resumen);
+    tbl.innerHTML=rows;
+  }
 }
 
 // ===================== VENTAS MISMAS TIENDAS (SAME-STORE SALES) =====================
