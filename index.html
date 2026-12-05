@@ -441,11 +441,14 @@ let curLoginType = "";
 let curTienda="", curMes="junio", cache={};
 let gerenteMode=false, comercialMode=false, gerMes="junio", gerMode="all", gerSel=new Set();
 
+const TIENDAS_PAUSADAS=true;
 function doLogin(){
   const t=document.getElementById("tiendaVal").value;
   const p=document.getElementById("passIn").value;
   const e=document.getElementById("loginErr");
-  if(!t||PWD[t]!==p){e.style.display="block";return;}
+  if(!t||PWD[t]!==p){e.textContent="Tienda o contraseña incorrecta.";e.style.display="block";return;}
+  // TIENDAS EN PAUSA: el login de cada tienda está desactivado (dic 2026). Para reactivarlo, poner false.
+  if(TIENDAS_PAUSADAS && !["COMERCIAL","AMPARO","GRACIE"].includes(t)){e.textContent="El acceso de tiendas está desactivado por ahora.";e.style.display="block";return;}
   e.style.display="none";
   curLoginType=t;
   registrarAcceso(t);
