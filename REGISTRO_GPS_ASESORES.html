@@ -257,6 +257,10 @@
 </style>
 </head>
 <body>
+<!-- PAUSA (dic 2026): registro de campo desactivado. Para reactivarlo, borrar este bloque hasta FIN PAUSA. -->
+<style>body > *:not(#pausaGPS){display:none!important}</style>
+<div id="pausaGPS" style="position:fixed;inset:0;z-index:2147483647;background:#f2f2f5;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-family:Arial,sans-serif"><div><div style="font-size:42px">💤</div><div style="font-weight:700;font-size:18px;margin:10px 0;color:#1a1a2e">Registro de campo desactivado</div><div style="color:#666;font-size:14px">Este acceso está pausado por ahora.</div></div></div>
+<!-- FIN PAUSA -->
 
   <div class="marca" id="marcaTitulo" onclick="tocarTitulo()"><span class="b">JMD-GERENCIA</span><span class="l">•GPS</span></div>
   <div class="subtitulo">Registro de campo</div>
