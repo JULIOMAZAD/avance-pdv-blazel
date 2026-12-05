@@ -233,7 +233,7 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
     <div class="aviso-act"><span class="dot"></span><span class="aviso-txt"></span></div>
     <div class="top-bar">
       <div class="top-left"><h2>COORD. CAMPO — Avance de Campo</h2><div class="pdv">Avance por responsable y asesor</div></div>
-      <div class="top-actions"><button class="btn-vend" id="btnCampoAmparo" onclick="toggleCampoAmparo()"><span class="bico" style="background:#CC0000">⚑</span>Campo</button><button class="btn-vend" onclick="abrirSanFelipeAmparo()"><span class="bico" style="background:#1F8A55">🏪</span>San Felipe</button><button class="btn-vend" id="btnRecarDash" style="display:none" onclick="abrirRecargaAmparo()"><span class="bico" style="background:#E6A817">⚡</span>Recarga</button><button class="btn-vend" onclick="openEmbed('vendedor_campo.html?v=5','🚩 MMRECARGA por vendedor','recarScreen')"><span class="bico" style="background:#CC0000">🚩</span>MMRECARGA por vendedor</button><button class="btn-vend" onclick="openEmbed('DASHBOARD_MULTIMARCA_BLAZEL.html?embed=1&u=amparo','🔀 Multimarca','recarScreen')"><span class="bico" style="background:#13A05F">🏷️</span>Multimarca</button><button class="btn-vend" onclick="abrirPersonal('recarScreen')"><span class="bico" style="background:#3B4252">🗂️</span>Control Personal</button><button class="btn-vend" id="btnGPSAmparo" style="display:none" onclick="openEmbed('SEGUIMIENTO_GPS.html?u=amparo','📍 Seguimiento GPS','recarScreen')"><span class="bico" style="background:#0E7C7B">📍</span>Seguimiento GPS</button><button class="btn-vend" onclick="openEmbed('PRE_ENTREGAS_PANEL.html?u=amparo','📦 Pre-entregas','recarScreen')"><span class="bico" style="background:#C77D17">📦</span>Pre-entregas</button><button class="btn-logout" onclick="doLogout()">⏻ Cerrar sesión</button></div>
+      <div class="top-actions"><button class="btn-vend" id="btnCampoAmparo" onclick="toggleCampoAmparo()"><span class="bico" style="background:#CC0000">⚑</span>Campo</button><button class="btn-vend" onclick="abrirSanFelipeAmparo()"><span class="bico" style="background:#1F8A55">🏪</span>San Felipe</button><button class="btn-vend" onclick="abrirCanalAmparo('MM - Recargas')"><span class="bico" style="background:#1F6FB2">🛒</span>MMR-Mercados</button><button class="btn-vend" onclick="abrirCanalAmparo('MM - Multimarca')"><span class="bico" style="background:#7A3FB2">🏷️</span>MM-Multimarca</button><button class="btn-vend" id="btnRecarDash" style="display:none" onclick="abrirRecargaAmparo()"><span class="bico" style="background:#E6A817">⚡</span>Recarga</button><button class="btn-vend" onclick="openEmbed('vendedor_campo.html?v=5','🚩 MMRECARGA por vendedor','recarScreen')"><span class="bico" style="background:#CC0000">🚩</span>MMRECARGA por vendedor</button><button class="btn-vend" onclick="openEmbed('DASHBOARD_MULTIMARCA_BLAZEL.html?embed=1&u=amparo','🔀 Multimarca','recarScreen')"><span class="bico" style="background:#13A05F">🏷️</span>Multimarca</button><button class="btn-vend" onclick="abrirPersonal('recarScreen')"><span class="bico" style="background:#3B4252">🗂️</span>Control Personal</button><button class="btn-vend" id="btnGPSAmparo" style="display:none" onclick="openEmbed('SEGUIMIENTO_GPS.html?u=amparo','📍 Seguimiento GPS','recarScreen')"><span class="bico" style="background:#0E7C7B">📍</span>Seguimiento GPS</button><button class="btn-vend" onclick="openEmbed('PRE_ENTREGAS_PANEL.html?u=amparo','📦 Pre-entregas','recarScreen')"><span class="bico" style="background:#C77D17">📦</span>Pre-entregas</button><button class="btn-logout" onclick="doLogout()">⏻ Cerrar sesión</button></div>
     </div>
     <div class="bienvenida-banner">BIENVENIDA AMPARO</div>
     <div id="recarCampoBody" style="display:none">
@@ -512,10 +512,14 @@ function abrirMasivo(){ openEmbed("DASHBOARD_BLAZEL_LIVE.html?embed=1","📡 Mas
 function abrirRecargaDash(){ openEmbed("DASHBOARD_RECARGAS_BLAZEL.html?embed=1&u=jmaza","⚡ Recarga","gerScreen"); }
 function abrirMultimarcaDash(){ openEmbed("DASHBOARD_MULTIMARCA_BLAZEL.html?embed=1&u=jmaza","🔀 Multimarca","gerScreen"); }
 function abrirRecargaAmparo(){ openEmbed("DASHBOARD_RECARGAS_BLAZEL.html?embed=1&u=amparo","⚡ Recarga","recarScreen"); }
-function abrirSanFelipeAmparo(){
+function abrirSanFelipeAmparo(){ abrirCanalAmparo("Tienda - San Felipe"); }
+function abrirCanalAmparo(tienda){
   gerenteMode=false;
-  curTienda="Tienda - San Felipe";
-  document.getElementById("dispTienda").textContent="San Felipe";
+  curTienda=tienda;
+  if(MM_CANALES.includes(tienda) && !mesTieneMM(curMes)){
+    const ok=MESES.filter(m=>mesTieneMM(m.key)); if(ok.length) curMes=ok[ok.length-1].key;
+  }
+  document.getElementById("dispTienda").textContent=TIENDA_LABEL[tienda]||tienda;
   document.getElementById("btnVolverCampo").style.display="";
   showScreen("mainScreen");
   switchMainView("tienda");
@@ -624,7 +628,7 @@ function copiarRecordatorio(){
 document.getElementById("passIn").addEventListener("keydown",e=>{if(e.key==="Enter")doLogin();});
 
 function renderTabs(){
-  document.getElementById("mesTabs").innerHTML=MESES.map(m=>
+  document.getElementById("mesTabs").innerHTML=MESES.filter(m=>!MM_CANALES.includes(curTienda)||mesTieneMM(m.key)).map(m=>
     `<button class="mes-tab${m.key===curMes?" active":""}" onclick="selectMes('${m.key}')">${m.label}</button>`
   ).join("");
 }
