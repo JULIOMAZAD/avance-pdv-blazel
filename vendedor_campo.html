@@ -79,6 +79,8 @@ tr.rk-last .rk-pos{background:#cc0000;color:#fff}
 <body>
 <style>body.hide-kpis #kpis{display:none!important}body.hide-kpis #btnHideKpis{background:#1a1a2e;color:#fff;border-color:#1a1a2e}</style>
 <script>function toggleHideKpis(){var on=document.body.classList.toggle("hide-kpis");var b=document.getElementById("btnHideKpis");if(b)b.textContent=on?"👁️ Mostrar cifras":"🙈 Ocultar cifras";}</script>
+<style>html.solo .view-tabs,html.solo .pick,html.solo #kpis,html.solo .head .sub{display:none!important}</style>
+<script>var SOLO=(new URLSearchParams(location.search).get("solo")||"").trim();function _nrm(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\s+/g," ").trim();}if(SOLO)document.documentElement.classList.add("solo");</script>
 <div class="wrap">
   <div class="head">
     <h2>MMRECARGA — Avance por Vendedor</h2>
@@ -165,7 +167,7 @@ async function loadLive(){
     }));
     let all=[];
     Object.keys(porMes).sort((x,y)=>(MES_MAP[x]||0)-(MES_MAP[y]||0)).forEach(mn=>{ all=all.concat(parseStackedRows(porMes[mn].data,MES_MAP[mn],2026,porMes[mn].ocultas)); });
-    if(all.length){DATA=all; const mx=Math.max.apply(null,DATA.map(r=>r.m)); if(mx>0)curMes=mx; const dd=(DATA.find(r=>r.m===curMes)||DATA[0]); renderMes();fillTiendas();renderRankingMesTabs();fillRankingTiendas();setStatus('en vivo · día '+(dd?dd.d:'?'));}
+    if(all.length){DATA=all; const mx=Math.max.apply(null,DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m).concat([0])); if(mx>0)curMes=mx; const dd=(DATA.find(r=>r.m===curMes)||DATA[0]); renderMes();fillTiendas();renderRankingMesTabs();fillRankingTiendas();setStatus('en vivo · día '+(dd?dd.d:'?'));}
     else setStatus('sin datos — revisa la pestaña AVANCE CAMPO');
   }catch(e){ setStatus('sin conexión'); }
 }
@@ -307,14 +309,14 @@ function clsByPct(p){return p>=1?"green":(p>=0.8?"amber":"red");}
 function rowsFor(mes,ti,vend){return DATA.filter(r=>r.m===mes&&r.ti===ti&&r.n===vend);}
 
 function renderMes(){
-  const meses=[...new Set(DATA.map(r=>r.m))].sort((a,b)=>a-b);
+  const meses=[...new Set(DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m))].sort((a,b)=>a-b);
   document.getElementById("mesTabs").innerHTML=meses.map(m=>
     `<button class="mes-tab${m===curMes?" active":""}" onclick="selMes(${m})">${MES_N[m]} 2026</button>`).join("");
 }
 function selMes(m){curMes=m;renderMes();fillTiendas();}
 
 function fillTiendas(){
-  const tiendas=[...new Set(DATA.filter(r=>r.m===curMes).map(r=>r.ti))].sort();
+  const tiendas=[...new Set(DATA.filter(r=>r.m===curMes&&(!SOLO||_nrm(r.n)===_nrm(SOLO))).map(r=>r.ti))].sort();
   const sel=document.getElementById("tiendaSel");
   if(!curTienda||!tiendas.includes(curTienda)) curTienda=tiendas[0]||"";
   sel.innerHTML=tiendas.map(t=>`<option value="${t}"${t===curTienda?" selected":""}>${t}</option>`).join("");
@@ -323,7 +325,7 @@ function fillTiendas(){
 }
 
 function fillVend(){
-  const vends=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda).map(r=>r.n))].sort();
+  const vends=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda&&(!SOLO||_nrm(r.n)===_nrm(SOLO))).map(r=>r.n))].sort();
   if(!curVend||!vends.includes(curVend)) curVend=vends[0]||"";
   document.getElementById("vendChips").innerHTML=vends.map(v=>
     `<div class="vchip${v===curVend?" on":""}" onclick="selVend('${v.replace(/'/g,"\\'")}')">${v}</div>`).join("");
