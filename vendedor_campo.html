@@ -125,6 +125,7 @@ function canonNombre(n){n=String(n).trim().replace(/\s+/g,' ');const k=n.normali
 function parseStackedRows(rows,mes,anio,ocultas){
   const oc=new Set(ocultas||[]); // filas de título ocultas en la hoja = producto que no se muestra
   let dias=toNum((rows[2]||[])[6])||31;
+  let diasMesHoja=toNum((rows[2]||[])[8])||0; // celda DIAS de la hoja (mercados: solo jue-vie-sab)
   if(!mes){ mes=MES_MAP[String((rows[2]||[])[7]||'').toLowerCase()]||0; }
   const recs=[]; let curCat=null;
   for(let i=0;i<rows.length;i++){
@@ -134,7 +135,7 @@ function parseStackedRows(rows,mes,anio,ocultas){
     if(!curCat||tipo==null||tipo==='')continue;
     const tu=String(tipo).toUpperCase(); if(tu==='TOTAL'||tu==='TIPO')continue;
     if(typeof ases!=='string'||!ases.trim())continue;
-    recs.push({a:anio,m:mes,d:dias,dm:DIAS_MES[mes]||30,c:curCat,t:String(tipo).trim(),ti:canonTienda(pdv),n:canonNombre(ases),av:toNum(r[4]),ob:toNum(r[5])});
+    recs.push({a:anio,m:mes,d:dias,dm:diasMesHoja||DIAS_MES[mes]||30,c:curCat,t:String(tipo).trim(),ti:canonTienda(pdv),n:canonNombre(ases),av:toNum(r[4]),ob:toNum(r[5])});
   }
   return recs;
 }
