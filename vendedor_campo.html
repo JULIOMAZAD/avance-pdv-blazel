@@ -77,6 +77,8 @@ tr.rk-last .rk-pos{background:#cc0000;color:#fff}
 </style>
 </head>
 <body>
+<style>body.hide-kpis #kpis{display:none!important}body.hide-kpis #btnHideKpis{background:#1a1a2e;color:#fff;border-color:#1a1a2e}</style>
+<script>function toggleHideKpis(){var on=document.body.classList.toggle("hide-kpis");var b=document.getElementById("btnHideKpis");if(b)b.textContent=on?"👁️ Mostrar cifras":"🙈 Ocultar cifras";}</script>
 <div class="wrap">
   <div class="head">
     <h2>MMRECARGA — Avance por Vendedor</h2>
@@ -85,6 +87,7 @@ tr.rk-last .rk-pos{background:#cc0000;color:#fff}
   <div class="view-tabs">
     <button class="view-tab on" id="viewTabBtn_vendedor" onclick="switchView('vendedor')">Avance por vendedor</button>
     <button class="view-tab" id="viewTabBtn_ranking" onclick="switchView('ranking')">Ranking</button>
+    <button class="view-tab" id="btnHideKpis" onclick="toggleHideKpis()" style="margin-left:auto">🙈 Ocultar cifras</button>
   </div>
   <div id="viewVendedor">
   <div class="mes-tabs" id="mesTabs"></div>
