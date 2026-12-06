@@ -139,11 +139,11 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
       <div class="login-logo">
         <div class="brand">Blazel</div>
         <h1>Avance por Punto de Venta</h1>
-        <p>Ingresa con las credenciales de tu tienda</p>
+        <p>Ingresa con tu usuario y contraseña</p>
       </div>
       <div class="fg" style="position:relative">
-        <label>Punto de Venta</label>
-        <input type="text" id="tiendaInput" placeholder="Escribe el nombre de tu tienda" autocomplete="off" oninput="filtrarTiendas()" onfocus="filtrarTiendas()"/>
+        <label>Usuario</label>
+        <input type="text" id="tiendaInput" placeholder="Escribe tu usuario" autocomplete="off" oninput="filtrarTiendas()" onfocus="filtrarTiendas()"/>
         <input type="hidden" id="tiendaVal" value=""/>
         <div id="tiendaSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 6px 16px rgba(0,0,0,.12);max-height:220px;overflow-y:auto"></div>
       </div>
@@ -151,7 +151,7 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
         <label>Contraseña</label>
         <input type="password" id="passIn" placeholder="Ingresa la contraseña"/>
       </div>
-      <div id="loginErr" class="err">Tienda o contraseña incorrecta.</div>
+      <div id="loginErr" class="err">Usuario o contraseña incorrecta.</div>
       <button class="btn-login" onclick="doLogin()">Ingresar</button>
     </div>
   </div>
@@ -323,16 +323,12 @@ const LOGIN_OPTIONS=[
   {key:"COMERCIAL",label:"🔑 COMERCIAL"}
 ];
 function filtrarTiendas(){
-  const q=(document.getElementById("tiendaInput").value||"").trim().toLowerCase();
-  const box=document.getElementById("tiendaSuggest");
-  document.getElementById("tiendaVal").value=""; // cambiar el texto invalida la selección previa
-  if(!q){ box.style.display="none"; box.innerHTML=""; return; }
-  const norm=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  const qn=norm(q);
-  const match=LOGIN_OPTIONS.filter(o=>norm(o.label).includes(qn));
-  if(!match.length){ box.style.display="none"; box.innerHTML=""; return; }
-  box.innerHTML=match.map(o=>`<div style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #f0f0f0" onmousedown="elegirTienda('${o.key.replace(/'/g,"\\'")}','${o.label.replace(/'/g,"\\'")}')">${o.label}</div>`).join("");
-  box.style.display="block";
+  // Sin lista desplegable: no se muestran los usuarios. Se reconoce el usuario solo si se escribe completo.
+  const box=document.getElementById("tiendaSuggest"); box.style.display="none"; box.innerHTML="";
+  const norm=s=>String(s||"").replace(/🔑/g,"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/^(vendedor|tienda)\s*-\s*/,"").replace(/\s+/g," ").trim();
+  const qn=norm(document.getElementById("tiendaInput").value);
+  const o=qn?LOGIN_OPTIONS.find(o=>{const k=norm(o.key.replace(/^VEND:/,""));return norm(o.label)===qn||k===qn||(o.key.indexOf("VEND:")===0&&k.split(" ").slice(0,2).join(" ")===qn);}):null;
+  document.getElementById("tiendaVal").value=o?o.key:"";
 }
 function elegirTienda(key,label){
   document.getElementById("tiendaInput").value=label;
@@ -481,7 +477,7 @@ function doLogin(){
   const p=document.getElementById("passIn").value;
   const e=document.getElementById("loginErr");
   if(t.indexOf("VEND:")===0){ loginVendedor(t,p,e); return; }
-  if(!t||PWD[t]!==p){e.textContent="Tienda o contraseña incorrecta.";e.style.display="block";return;}
+  if(!t||PWD[t]!==p){e.textContent="Usuario o contraseña incorrecta.";e.style.display="block";return;}
   // TIENDAS EN PAUSA: el login de cada tienda está desactivado (dic 2026). Para reactivarlo, poner false.
   if(TIENDAS_PAUSADAS && !["COMERCIAL","AMPARO","GRACIE"].includes(t) && t.indexOf("VEND:")!==0){e.textContent="El acceso de tiendas está desactivado por ahora.";e.style.display="block";return;}
   e.style.display="none";
