@@ -294,14 +294,6 @@ const PWD={
   "Tienda - Santa Anita 2":"Condor943",
   "Call Center":"Fenix508",
   
-  // VENDEDORES MMRECARGA: cada uno ve solo su propio avance
-  "VEND:Alberto Rojas Mendoza":"Lobo318",
-  "VEND:Alfonso Rosado Altamirano":"Zorro527",
-  "VEND:Angela Rojas Bobbio":"Panda483",
-  "VEND:Cecilia Puntas Salcedo":"Koala651",
-  "VEND:Danitza Carrillo Meza":"Ciervo219",
-  "VEND:Javier Castelo Jesús":"Tigre905",
-  "VEND:Jesús Cruz Acuña":"Oso764",
   "AMPARO":"campo",
   "GRACIE":"gracie",
   "COMERCIAL":"jmaza"
@@ -457,10 +449,38 @@ let curTienda="", curMes="junio", cache={};
 let gerenteMode=false, comercialMode=false, gerMes="junio", gerMode="all", gerSel=new Set();
 
 const TIENDAS_PAUSADAS=true;
+// VENDEDORES MMRECARGA: entran con los 4 últimos dígitos de su DNI. El PIN NO está en esta
+// página: lo verifica el servidor del registro GPS (modo pin_vendedor). Nombre aquí -> nombre en el GPS.
+const URL_GPS_PIN="https://script.google.com/macros/s/AKfycbw125n4ceKoQwUBq8zRHKeGzHue_EzZj8yd1zYt_xym0BUbiOgnr5rJFtLuapDJA3kfsA/exec";
+const VEND_GPS={
+  "Alberto Rojas Mendoza":"ALBERTO ROJAS MENDOZA",
+  "Alfonso Rosado Altamirano":"LUIS FERNANDO ROSADO",
+  "Angela Rojas Bobbio":"ANGELA ROJAS BOBBIO",
+  "Cecilia Puntas Salcedo":"CECILIA PUNTAS SALCEDO",
+  "Danitza Carrillo Meza":"DANITZA MEYLEEN CARRILLO MEZA",
+  "Javier Castelo Jesús":"JAVIER CASTELO JESÚS",
+  "Jesús Cruz Acuña":"JESUS CRUZ ACUÑA"
+};
+function loginVendedor(t,p,e){
+  var vn=t.slice(5), gps=VEND_GPS[vn];
+  if(!gps||!/^\d{4}$/.test(p)){ e.textContent="Escribe los 4 últimos dígitos de tu DNI."; e.style.display="block"; return; }
+  e.textContent="Verificando…"; e.style.display="block";
+  fetch(URL_GPS_PIN+"?modo=pin_vendedor&nombre="+encodeURIComponent(gps)+"&pin="+encodeURIComponent(p)+"&_="+Date.now())
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(!d||!d.ok){ e.textContent=(d&&d.error)||"PIN incorrecto."; e.style.display="block"; return; }
+      e.style.display="none"; document.getElementById("passIn").value="";
+      curLoginType=t; registrarAcceso(t); gerenteMode=false;
+      var _bv=document.querySelector("#embedScreen .btn-out"); if(_bv) _bv.textContent="⏻ Cerrar sesión";
+      openEmbed("vendedor_campo.html?solo="+encodeURIComponent(vn),"🚩 "+vn,"loginScreen");
+    })
+    .catch(function(){ e.textContent="No se pudo conectar. Intenta de nuevo."; e.style.display="block"; });
+}
 function doLogin(){
   const t=document.getElementById("tiendaVal").value;
   const p=document.getElementById("passIn").value;
   const e=document.getElementById("loginErr");
+  if(t.indexOf("VEND:")===0){ loginVendedor(t,p,e); return; }
   if(!t||PWD[t]!==p){e.textContent="Tienda o contraseña incorrecta.";e.style.display="block";return;}
   // TIENDAS EN PAUSA: el login de cada tienda está desactivado (dic 2026). Para reactivarlo, poner false.
   if(TIENDAS_PAUSADAS && !["COMERCIAL","AMPARO","GRACIE"].includes(t) && t.indexOf("VEND:")!==0){e.textContent="El acceso de tiendas está desactivado por ahora.";e.style.display="block";return;}
