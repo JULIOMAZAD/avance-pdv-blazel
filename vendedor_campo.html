@@ -352,7 +352,8 @@ function render(){
   document.getElementById("infoRow").innerHTML=
     `<div class="chip">Canal: <strong>${curTienda}</strong></div>
      <div class="chip">Avance día: <strong>${dia}</strong> / ${dm}</div>
-     ${prom?`<div class="chip">Promedio Cargo Fijo: <strong>S/ ${fmt(prom.av)}</strong> (meta ${fmt(prom.ob)})</div>`:""}`;
+     <div class="chip">Cargo Fijo: <strong>S/ ${fmt(cf.av)}</strong> / ${fmt(cf.ob)}</div>
+     ${(function(){var rcI=(typeof recargaDe==="function")?recargaDe(curVend):null;return (rcI&&rcI.cuota)?`<div class="chip">Recarga: <strong>S/ ${fmt(rcI.venta)}</strong> / ${fmt(rcI.cuota)}</div>`:"";})()}`;
 
   const t=getTag(estadoFromPct(cfPct));
   document.getElementById("kpis").innerHTML=
