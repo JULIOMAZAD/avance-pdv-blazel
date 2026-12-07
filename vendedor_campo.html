@@ -662,7 +662,13 @@ function mmMesNom(k){ const s=MES_ES[(k%100)-1]||''; return s.charAt(0)+s.slice(
 function mmDif(c,a){ const d=c-a; const col=d<0?'#cc0000':(d>0?'#22a843':'#888'); return `<span style="color:${col};font-weight:700">${d>0?'+':''}${fmt(d)}</span>`; }
 function mmKpi(lbl,act,ant,unidad){ const d=act-ant, cls=d<0?'red':(d>0?'green':'amber');
   return kpi(lbl,fmt(act),`vs ${fmt(ant)} ${unidad} · ${mmDif(act,ant)}${ant>0?` (${(d/ant*100).toFixed(1)}%)`:''}`,cls); }
-function mmEquipo(){ return [...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda).map(r=>r.n))].sort(); }
+// Equipo = vendedores de la vista de recarga + todo vendedor real de MAESTRO_MM (sin "VENDEDOR n", BLAZEL ni ex-asesores)
+const MM_EXCLUIR=/^(VENDEDOR\s*\d*|BLAZEL)$|RIGOBERTO/i;
+function mmEquipo(){ const base=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda).map(r=>r.n))].filter(v=>MMC&&MMC.cartera&&MMC.cartera.some(f=>mmEsDe(f.vend,v)));
+  const tc=x=>x.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
+  const extra=[]; (MMC&&MMC.cartera||[]).forEach(f=>{ const v=f.vend.replace(/\s+/g,' ').trim(); if(!v||MM_EXCLUIR.test(v))return;
+    if(base.some(b=>mmEsDe(v,b))||extra.some(e=>normTok(e).join(' ')===normTok(v).join(' ')))return; extra.push(v); });
+  return base.concat(extra.map(tc)).sort(); }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
   if(!curVend&&!MM_MODE){ el.innerHTML=''; return; }
@@ -670,7 +676,7 @@ function renderMM(){
   if(MM_LOADING||!MMC){ el.innerHTML=card('<div class="empty" style="padding:1.2rem">⏳ Cargando cartera Multimarca… (puede tardar hasta 1 minuto)</div>'); return; }
   if(MMC.error||!MM_MES){ el.innerHTML=card('<div class="empty" style="padding:1.2rem">No se pudo cargar la cartera Multimarca.</div>'); return; }
   // ¿De quién? Vendedor (su vista o el elegido) o todo el equipo (acumulado)
-  const equipo=MM_MODE?mmEquipo().filter(v=>MMC.cartera.some(f=>mmEsDe(f.vend,v))):[];
+  const equipo=MM_MODE?mmEquipo():[];
   if(MM_MODE&&MM_VEND!=='__ALL__'&&!equipo.includes(MM_VEND)) MM_VEND='__ALL__';
   const todos=MM_MODE&&MM_VEND==='__ALL__';
   const quien=MM_MODE?(todos?null:MM_VEND):curVend;
