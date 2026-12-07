@@ -61,10 +61,14 @@ def _nk(t):
 _vis, _cart = {}, []
 for f in cart:
     key = _nk(f['nom']) + '|' + _nk(f.get('dir', ''))
-    if _nk(f['nom']) and key in _vis and _vis[key]['dn'] != f['dn']:
+    if (not _nk(f['nom']) or not _nk(f.get('dir', '')) or _nk(f['nom']) in ('BLOQUEADO', 'ASIGNAR', 'SIN NOMBRE', '-')
+            or _nk(f.get('dir', '')) in ('BLOQUEADO', 'ASIGNAR', '-')):
+        _cart.append(f)
+        continue
+    if key in _vis and _vis[key]['dn'] != f['dn']:
         _vis[key]['reps'] += [f['dn']] + f['reps']
         continue
-    _vis.setdefault(key, f) if _nk(f['nom']) else None
+    _vis.setdefault(key, f)
     _cart.append(f)
 cart = _cart
 # DNI que reemplaza a un cliente (mismo punto, otro DNI): sus ventas se suman a ese cliente
