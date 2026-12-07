@@ -626,13 +626,16 @@ function cargarMM(){
       const wb=XLSX.read(new Uint8Array(buf),{type:'array',sheets:['BASE','MAESTRO_MM','PLANES'],cellDates:true});
       const J=n=>wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null}):[];
       const base=J('BASE'), mae=J('MAESTRO_MM'); if(!base.length||!mae.length)throw new Error('faltan hojas BASE/MAESTRO_MM');
-      const H=base[0].map(x=>String(x||'').toUpperCase()), iF=H.indexOf('FECHA_VENTA'), iM=H.indexOf('MODALIDAD_VENTA'), iD=H.indexOf('DNI_MULTIMARCA');
-      const agg={}, maxd={};
+      const H=base[0].map(x=>String(x||'').toUpperCase()), iF=H.indexOf('FECHA_VENTA'), iM=H.indexOf('MODALIDAD_VENTA'), iD=H.indexOf('DNI_MULTIMARCA'), iP=H.indexOf('PLAN_COMERCIAL');
+      const agg={}, maxd={}, cfb={};
       for(let i=1;i<base.length;i++){ const r=base[i], fv=r[iF]; if(typeof fv!=='string')continue;
         const m=fv.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); if(!m)continue; const k=(+m[1])*100+(+m[2]), d=+m[3];
         if(d>(maxd[k]||0))maxd[k]=d; const dn=mmNd(r[iD]); if(!dn)continue;
         const post=String(r[iM]||'').toUpperCase().indexOf('POST')>=0?1:0;
-        const a=agg[dn]||(agg[dn]={}); (a[k]||(a[k]=[])).push(d*2+post); }
+        const a=agg[dn]||(agg[dn]={}); (a[k]||(a[k]=[])).push(d*2+post);
+        // Cargo fijo del postpago según su plan (ej. "MAX 29.90"); si no trae plan se toma 29.90, el mínimo
+        if(post){ const pm=String(iP>=0&&r[iP]!=null?r[iP]:'').match(/(\d+(?:[.,]\d+)?)\s*$/); const pr=pm?parseFloat(pm[1].replace(',','.')):29.9;
+          const c=cfb[dn]||(cfb[dn]={}); (c[k]||(c[k]=[])).push([d,pr]); } }
       const prev=k=>(k%100===1)?k-89:k-1;
       const meses=Object.keys(maxd).map(Number).filter(k=>maxd[k]>1&&(maxd[prev(k)]||0)>1).sort((a,b)=>a-b);
       const cartera=[]; for(let i=1;i<mae.length;i++){ const r=mae[i]; if(!r||!r[0]||!r[4])continue;
@@ -642,7 +645,8 @@ function cargarMM(){
         for(let i=1;i<pr.length;i++){ const r=pr[i]; if(!r||!(r[cF] instanceof Date)||!r[cA])continue;
           const mm=String(r[cC]==null?'':r[cC]).replace(',','.').match(/\d+(\.\d+)?/);
           planes.push({k:r[cF].getFullYear()*100+r[cF].getMonth()+1,d:r[cF].getDate(),as:String(r[cA]),cf:mm?parseFloat(mm[0]):0}); } }
-      MMC={agg,maxd,meses,cartera,planes,prev}; MM_MES=meses.length?meses[meses.length-1]:null;
+      const planesMeses=new Set(planes.map(p=>p.k));
+      MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev}; MM_MES=meses.length?meses[meses.length-1]:null;
       MM_LOADING=false; renderMM(); })
     .catch(e=>{ console.log('Multimarca no disponible:',e); MM_LOADING=false; MMC={error:String(e)}; renderMM(); });
   if(window.XLSX) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s); }
@@ -669,7 +673,10 @@ function renderMM(){
   let pa=0,pc=0,sa=0,sc=0,cpa=0,cpc=0,csa=0,csc=0;
   rows.forEach(f=>{ pa+=f.pa;pc+=f.pc;sa+=f.sa;sc+=f.sc; if(f.pa>0)cpa++; if(f.pc>0)cpc++; if(f.sa>0)csa++; if(f.sc>0)csc++; });
   const tok=new Set(normTok(curVend).concat(normTok(fs[0].vend)));
-  let cfc=0,cfa=0; MMC.planes.forEach(p=>{ const pt=normTok(p.as); if(!pt.length||!pt.every(x=>tok.has(x))||p.d>D)return; if(p.k===k)cfc+=p.cf; else if(p.k===kp)cfa+=p.cf; });
+  // Cargo fijo (mismo método del cruce de Ronny): suma el precio del plan de cada línea POSTPAGO de su cartera en BASE
+  // (columna PLAN_COMERCIAL, ej. "MAX 29.90"). Si la línea no trae plan se cuenta 29.90, el plan más bajo.
+  const cfMes=kk=>{ let s=0; fs.forEach(f=>{ ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
+  const cfc=cfMes(k), cfa=cfMes(kp);
   const ord=(x,y)=>((x.pc+x.sc)-(x.pa+x.sa))-((y.pc+y.sc)-(y.pa+y.sa));
   const rojos=rows.filter(f=>(f.pc+f.sc)<(f.pa+f.sa)).sort(ord);
   const lista=MM_SOLO_ROJO?rojos:rows.slice().sort(ord);
