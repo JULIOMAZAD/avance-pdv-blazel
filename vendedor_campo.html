@@ -681,22 +681,40 @@ function mmDistAgg(rows,k,kp,D){
     o.fa+=cf(f,kp); o.fc+=cf(f,k); });
   return Object.values(g).filter(o=>o.pa+o.pc+o.sa+o.sc+o.fa+o.fc>0).sort((x,y)=>(y.pc+y.pa)-(x.pc+x.pa)||x.n.localeCompare(y.n));
 }
-// Cuadritos por distrito (uno por distrito, mismo estilo de los KPI): prepago mes vs mes anterior a días iguales
+// Cuadritos por distrito (uno por distrito): prepago grande + Postpago, Puntos y Cargo fijo, mes vs mes anterior a días iguales
 function mmDistCards(L,D,nA,nB){
   if(!L.length) return '';
   const f2=v=>Math.round(v).toLocaleString('es-PE'), cap=t=>t.toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());
-  const dd=(c,a)=>{ const d=c-a; return `<b style="color:${d<0?'#cc0000':(d>0?'#22a843':'#888')}">${d>0?'+':''}${f2(d)}</b>`; };
-  const mini=(t,c,a,full)=>{ const d=c-a, col=d<0?'#cc0000':(d>0?'#1e9e45':'#8a8a8a'), bg=d<0?'#fdecec':(d>0?'#eaf7ef':'#f3f4f6');
-    return `<div style="background:${bg};border-radius:8px;padding:5px 6px;text-align:center;${full?'grid-column:1/-1':''}"><div style="font-size:9.5px;font-weight:800;color:#666;text-transform:uppercase;letter-spacing:.3px">${t}</div>
-      <div style="font-size:15px;font-weight:800;color:#1a1a2e;line-height:1.2">${f2(c)}</div><div style="font-size:10.5px;color:#777">vs ${f2(a)} <b style="color:${col}">${d>0?'+':''}${f2(d)}</b></div></div>`; };
-  const card=o=>{ const d=o.pc-o.pa, cls=d<0?'red':(d>0?'green':'amber'), pct=o.pa>0?` (${(d/o.pa*100).toFixed(1)}%)`:'';
-    return `<div class="kpi ${cls}" onclick="mmSetDist('${o.n}')" style="cursor:pointer;${MM_DIST===o.n?'box-shadow:0 0 0 2px #13A05F inset;':''}" title="Ver clientes de ${cap(o.n)}">
-      <div class="lbl">📍 ${o.n}</div><div class="val">${f2(o.pc)}</div>
-      <div class="sub" style="font-size:12.5px;color:#555">vs ${f2(o.pa)} · ${dd(o.pc,o.pa)}${pct}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px">
-        ${mini('Postpago',o.sc,o.sa)}${mini('Puntos',o.cpc,o.cpa)}${o.fc||o.fa?mini('Cargo fijo S/',o.fc,o.fa,1):''}</div></div>`; };
-  return `<div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:.2rem 0 .45rem">📍 Prepago por distrito · ${nA} vs ${nB} al día ${D} <span style="font-weight:500;text-transform:none;letter-spacing:0">· toca un distrito para ver sus clientes</span></div>
-    <div class="mm-kpis">${L.map(card).join('')}</div>`;
+  const col=d=>d<0?'#cc0000':(d>0?'#1e9e45':'#9a9a9a'), sg=d=>(d>0?'+':'')+f2(d);
+  const stat=(t,c,a,pre)=>`<div class="dc-stat"><div class="dc-sl">${t}</div><div class="dc-sv">${pre||''}${f2(c)}</div><div class="dc-sd">vs ${pre||''}${f2(a)} <b style="color:${col(c-a)}">${sg(c-a)}</b></div></div>`;
+  const card=o=>{ const d=o.pc-o.pa, pct=o.pa>0?`${(d/o.pa*100).toFixed(1)}%`:'';
+    return `<div class="dc ${d<0?'neg':(d>0?'pos':'')}${MM_DIST===o.n?' sel':''}" onclick="mmSetDist('${o.n}')" title="Ver clientes de ${cap(o.n)}">
+      <div class="dc-head"><span class="dc-name">${cap(o.n)}</span><span class="dc-cli">${o.cli} clientes</span></div>
+      <div class="dc-main"><div><div class="dc-sl">Volumen prepago</div><div class="dc-big">${f2(o.pc)}</div></div>
+        <div class="dc-var" style="color:${col(d)};background:${d<0?'#fdecec':(d>0?'#eaf7ef':'#f3f4f6')}">${d<0?'▼':(d>0?'▲':'•')} ${sg(d)}${pct?`<span>${pct}</span>`:''}</div></div>
+      <div class="dc-prev">${nB}: <b>${f2(o.pa)}</b></div>
+      <div class="dc-stats">${stat('Postpago',o.sc,o.sa)}${stat('Puntos',o.cpc,o.cpa)}${stat('Cargo fijo',o.fc,o.fa,'S/ ')}</div></div>`; };
+  return `<style>
+    .dc-wrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin-bottom:1.4rem}
+    .dc{background:#fff;border-radius:14px;padding:16px 18px;border-top:4px solid #e0a82e;box-shadow:0 1px 3px rgba(0,0,0,.06);cursor:pointer;transition:box-shadow .15s,transform .15s}
+    .dc:hover{box-shadow:0 6px 18px rgba(0,0,0,.10);transform:translateY(-1px)}
+    .dc.pos{border-top-color:#1e9e45}.dc.neg{border-top-color:#cc0000}.dc.sel{outline:2px solid #13A05F;outline-offset:2px}
+    .dc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
+    .dc-name{font-size:15px;font-weight:800;color:#1a1a2e}.dc-cli{font-size:11.5px;color:#999;white-space:nowrap}
+    .dc-main{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+    .dc-big{font-size:34px;font-weight:800;color:#1a1a2e;line-height:1.05}
+    .dc-var{font-size:15px;font-weight:800;padding:6px 10px;border-radius:10px;text-align:right;white-space:nowrap}
+    .dc-var span{display:block;font-size:11px;font-weight:600;opacity:.85}
+    .dc-prev{font-size:12.5px;color:#777;margin-top:4px}
+    .dc-stats{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;padding-top:12px;border-top:1px solid #eee}
+    .dc-stat{padding:0 6px;text-align:center}.dc-stat+.dc-stat{border-left:1px solid #eee}
+    .dc-sl{font-size:10.5px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.5px}
+    .dc-sv{font-size:18px;font-weight:800;color:#1a1a2e;margin-top:2px}.dc-sd{font-size:11.5px;color:#888;margin-top:1px}
+  </style>
+  <div style="display:flex;align-items:baseline;gap:10px;margin:1.2rem 0 .7rem;padding-bottom:6px;border-bottom:2px solid #e6e8ec">
+    <span style="font-size:15px;font-weight:800;color:#1a1a2e">📍 Avance por distrito</span>
+    <span style="font-size:12px;color:#888">${nA} vs ${nB} · a días iguales (al día ${D}) · toca un distrito para ver sus clientes</span></div>
+  <div class="dc-wrap">${L.map(card).join('')}</div>`;
 }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
