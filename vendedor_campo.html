@@ -676,10 +676,11 @@ function mmBuscarFuera(q){
   if(f0) return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #13A05F">🔁 El DNI <b>${q.trim()}</b> está <b>enlazado como reemplazo</b> de <b>${f0.nom}</b> (${f0.vend}). Sus ventas ya se suman a ese cliente.</div>`;
   if(!ks.length) return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #999">🔎 El DNI <b>${q.trim()}</b> no está en la cartera y no tiene ventas registradas.</div>`;
   const L=MMC.lect[dn]||{}; const series=Object.keys(L);
-  const mismos=MMC.cartera.filter(f=>{ const Lf=MMC.lect[f.dn]||{}; return series.some(s=>Lf[s]); });
+  const sc=f=>{ const Lf=MMC.lect[f.dn]||{}; return series.reduce((t,s)=>t+(Lf[s]||0),0); };
+  const mismos=MMC.cartera.filter(f=>sc(f)>0).sort((x,y)=>sc(y)-sc(x));
   return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #e0a82e">
     ⚠️ El DNI <b>${q.trim()}</b> <b>no está en la cartera</b>, pero tiene ventas: ${vent}.
-    ${mismos.length?`<div style="margin-top:8px">Usa el <b>mismo lector biométrico</b> que: ${mismos.map(f=>`<b>${f.nom}</b> (DNI ${f.dn}, ${f.vend})`).join(', ')} → <b>posible reemplazo</b>.</div>`:''}
+    ${mismos.length?`<div style="margin-top:8px">🔁 <b>Posible reemplazo de:</b> <b>${mismos[0].nom}</b> (DNI ${mismos[0].dn}, ${mismos[0].vend}) — usa su mismo lector biométrico, donde ese cliente hizo ${fmt(sc(mismos[0]))} ventas.</div>${mismos.length>1?`<div style="margin-top:4px;font-size:12px;color:#777">Ese lector también lo usaron: ${mismos.slice(1).map(f=>`${f.nom} (${fmt(sc(f))})`).join(', ')}.</div>`:''}`:''}
     <div style="margin-top:8px;font-size:12px;color:#666">Para enlazarlo: en MAESTRO_MM, en la fila del cliente al que reemplaza, escribe este DNI en la columna <b>DNI REEMPLAZO</b>. Corre ACTUALIZAR y sube el Excel.</div></div>`;
 }
 function mmSetMes(k){ MM_MES=k; renderMM(); }
