@@ -202,6 +202,7 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
       <div class="top-actions">
         <button class="btn-vend" onclick="abrirVendedor()"><span class="bico" style="background:#3B82F6">📊</span>Ver por vendedor</button>
         <button class="btn-vend" id="btnMMVend" style="display:none" onclick="openEmbed('vendedor_campo.html?v=5','🚩 MMRECARGA por vendedor','gerScreen')"><span class="bico" style="background:#CC0000">🚩</span>MMRECARGA por vendedor</button>
+        <button class="btn-vend" id="btnCartMM" style="display:none" onclick="openEmbed('vendedor_campo.html?mm=1','🏷️ Cartera Multimarca','gerScreen')"><span class="bico" style="background:#13A05F">🏷️</span>Cartera Multimarca</button>
         <button class="btn-vend" id="btnMasivo" style="display:none" onclick="abrirMasivo()"><span class="bico" style="background:#8E44AD">📡</span>Masivo</button>
         <button class="btn-vend" id="btnRecarga" style="display:none" onclick="abrirRecargaDash()"><span class="bico" style="background:#E6A817">⚡</span>Recarga</button>
         <button class="btn-vend" id="btnMultimarca" style="display:none" onclick="abrirMultimarcaDash()"><span class="bico" style="background:#13A05F">🏷️</span>Multimarca</button>
@@ -488,7 +489,7 @@ function doLogin(){
     document.getElementById("btnRecarga").style.display="";
     document.getElementById("btnMultimarca").style.display="";
     document.getElementById("btnGPS").style.display="";
-    document.getElementById("btnMMVend").style.display="";
+    document.getElementById("btnMMVend").style.display="";document.getElementById("btnCartMM").style.display="";
     document.getElementById("btnPreEntregas").style.display="";
     document.getElementById("btnAccesos").style.display="";
     var _gh=document.querySelector("#gerScreen h2"); if(_gh) _gh.textContent="COMERCIAL — Consolidado";
@@ -579,7 +580,7 @@ function toggleHideKpis(){
   function doLogout(){
   curTienda="";gerenteMode=false;comercialMode=false;curLoginType="";gerMode="all";gerSel.clear();
   document.body.classList.remove("hide-kpis");["btnHideKpis","btnHideKpisGer"].forEach(function(id){ var b=document.getElementById(id); if(b) b.innerHTML='<span class="bico" style="background:#6B7077">🙈</span>Ocultar cifras'; });
-  ["btnMasivo","btnRecarga","btnMultimarca","btnRecarDash","btnGPS","btnMMVend","btnGPSAmparo","btnPreEntregas","btnVolverCampo","btnAccesos"].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display="none"; });
+  ["btnMasivo","btnRecarga","btnMultimarca","btnRecarDash","btnGPS","btnMMVend","btnCartMM","btnGPSAmparo","btnPreEntregas","btnVolverCampo","btnAccesos"].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display="none"; });
   var _gh=document.querySelector("#gerScreen h2"); if(_gh) _gh.textContent="COMERCIAL — Consolidado";
   document.getElementById("passIn").value="";
   document.getElementById("tiendaInput").value="";
