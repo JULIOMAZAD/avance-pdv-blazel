@@ -93,6 +93,7 @@ tr.rk-last .rk-pos{background:#cc0000;color:#fff}
 .sec-tabs{display:flex;gap:6px}
 .sec-tab{padding:8px 16px;border-radius:20px;border:1.5px solid #ddd;background:#fff;font-weight:700;font-size:13px;cursor:pointer;color:#333}
 .sec-tab.on{background:#cc0000;border-color:#cc0000;color:#fff}
+html.mmmode .sec-tabs,html.mmmode .view-tabs,html.mmmode #viewVendedor > .pick,html.mmmode .head .sub{display:none!important}
 body.sec-mm #mesTabs,body.sec-mm #infoRow,body.sec-mm #gaugesV,body.sec-mm #kpis,body.sec-mm #tableSection,body.sec-mm #vendTrend{display:none!important}
 body:not(.sec-mm) #mmCartera{display:none}
 </style>
@@ -616,7 +617,9 @@ function recargaDe(vend){
 // No depende de la celda "MES A VER": cualquier mes cargado en BASE aparece como pestaña.
 const EXCEL_MM='CONTROL_MULTIMARCA_BLAZEL.xlsx';
 const MES_ES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
-let MMC=null, MM_LOADING=false, MM_SOLO_ROJO=true, MM_MES=null;
+let MMC=null, MM_LOADING=false, MM_MES=null;
+const MM_MODE=new URLSearchParams(location.search).get('mm')==='1';
+let MM_FILTRO=MM_MODE?'sin':'rojo', MM_VEND='__ALL__';
 function mmNd(x){ const s=String(x==null?'':x).replace(/\D/g,''); return s?String(parseInt(s,10)):''; }
 function cargarMM(){
   if(MMC||MM_LOADING)return; MM_LOADING=true; renderMM();
@@ -652,59 +655,72 @@ function cargarMM(){
   if(window.XLSX) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s); }
 }
 function mmEsDe(vendMM,vend){ const a=normTok(vend), b=normTok(vendMM); return a.length>0 && a.every(t=>b.includes(t)); }
-function mmSetFiltro(rojo){ MM_SOLO_ROJO=rojo; renderMM(); }
+function mmSetFiltro(f){ MM_FILTRO=f; renderMM(); }
 function mmSetMes(k){ MM_MES=k; renderMM(); }
+function mmSetVend(v){ MM_VEND=v; renderMM(); }
 function mmMesNom(k){ const s=MES_ES[(k%100)-1]||''; return s.charAt(0)+s.slice(1).toLowerCase()+' '+Math.floor(k/100); }
 function mmDif(c,a){ const d=c-a; const col=d<0?'#cc0000':(d>0?'#22a843':'#888'); return `<span style="color:${col};font-weight:700">${d>0?'+':''}${fmt(d)}</span>`; }
 function mmKpi(lbl,act,ant,unidad){ const d=act-ant, cls=d<0?'red':(d>0?'green':'amber');
   return kpi(lbl,fmt(act),`vs ${fmt(ant)} ${unidad} · ${mmDif(act,ant)}${ant>0?` (${(d/ant*100).toFixed(1)}%)`:''}`,cls); }
+function mmEquipo(){ return [...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda).map(r=>r.n))].sort(); }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
-  if(!curVend){ el.innerHTML=''; return; }
+  if(!curVend&&!MM_MODE){ el.innerHTML=''; return; }
   const card=inner=>`<div class="table-card" style="padding:0">${inner}</div>`;
   if(MM_LOADING||!MMC){ el.innerHTML=card('<div class="empty" style="padding:1.2rem">⏳ Cargando cartera Multimarca… (puede tardar hasta 1 minuto)</div>'); return; }
   if(MMC.error||!MM_MES){ el.innerHTML=card('<div class="empty" style="padding:1.2rem">No se pudo cargar la cartera Multimarca.</div>'); return; }
-  const fs=MMC.cartera.filter(f=>mmEsDe(f.vend,curVend));
-  if(!fs.length){ el.innerHTML=card('<div class="empty" style="padding:1.2rem">Este vendedor no tiene cartera Multimarca asignada.</div>'); return; }
+  // ¿De quién? Vendedor (su vista o el elegido) o todo el equipo (acumulado)
+  const equipo=MM_MODE?mmEquipo().filter(v=>MMC.cartera.some(f=>mmEsDe(f.vend,v))):[];
+  if(MM_MODE&&MM_VEND!=='__ALL__'&&!equipo.includes(MM_VEND)) MM_VEND='__ALL__';
+  const todos=MM_MODE&&MM_VEND==='__ALL__';
+  const quien=MM_MODE?(todos?null:MM_VEND):curVend;
+  const vendDe=f=>{ const v=equipo.find(x=>mmEsDe(f.vend,x)); return v||f.vend; };
+  const fs=MMC.cartera.filter(f=>todos?equipo.some(v=>mmEsDe(f.vend,v)):mmEsDe(f.vend,quien));
+  const cap=s=>s?s.charAt(0)+s.slice(1).toLowerCase():'';
+  const chip=(on,txt,fn,col)=>`<button onclick="${fn}" style="padding:6px 14px;border-radius:20px;border:1.5px solid ${on?col:'#ddd'};background:${on?col:'#fff'};color:${on?'#fff':'#333'};font-weight:700;font-size:12px;cursor:pointer">${txt}</button>`;
+  let h='';
+  if(MM_MODE){ h+=`<div class="pick" style="display:block!important"><div class="vh">Vendedor</div><div class="chips">${chip(todos,'👥 Todo el equipo','mmSetVend(\'__ALL__\')','#1a1a2e')}${equipo.map(v=>chip(MM_VEND===v,v,`mmSetVend('${v.replace(/'/g,"\\'")}')`,'#cc0000')).join('')}</div></div>`; }
+  if(!fs.length){ el.innerHTML=h+card('<div class="empty" style="padding:1.2rem">Este vendedor no tiene cartera Multimarca asignada.</div>'); return; }
   const k=MM_MES, kp=MMC.prev(k), D=MMC.maxd[k];
-  const rows=fs.map(f=>{ const a=MMC.agg[f.dn]||{}, o={...f,pa:0,pc:0,sa:0,sc:0};
+  const rows=fs.map(f=>{ const a=MMC.agg[f.dn]||{}, o={...f,pa:0,pc:0,sa:0,sc:0,quien:todos?vendDe(f):''};
     (a[k]||[]).forEach(v=>{ if((v>>1)<=D){ if(v&1)o.sc++; else o.pc++; } });
     (a[kp]||[]).forEach(v=>{ if((v>>1)<=D){ if(v&1)o.sa++; else o.pa++; } }); return o; });
   let pa=0,pc=0,sa=0,sc=0,cpa=0,cpc=0,csa=0,csc=0;
   rows.forEach(f=>{ pa+=f.pa;pc+=f.pc;sa+=f.sa;sc+=f.sc; if(f.pa>0)cpa++; if(f.pc>0)cpc++; if(f.sa>0)csa++; if(f.sc>0)csc++; });
-  const tok=new Set(normTok(curVend).concat(normTok(fs[0].vend)));
-  // Cargo fijo (mismo método del cruce de Ronny): suma el precio del plan de cada línea POSTPAGO de su cartera en BASE
+  // Cargo fijo (mismo método del cruce de Ronny): suma el precio del plan de cada línea POSTPAGO de la cartera en BASE
   // (columna PLAN_COMERCIAL, ej. "MAX 29.90"). Si la línea no trae plan se cuenta 29.90, el plan más bajo.
   const cfMes=kk=>{ let s=0; fs.forEach(f=>{ ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
   const cfc=cfMes(k), cfa=cfMes(kp);
-  const ord=(x,y)=>((x.pc+x.sc)-(x.pa+x.sa))-((y.pc+y.sc)-(y.pa+y.sa));
-  const rojos=rows.filter(f=>(f.pc+f.sc)<(f.pa+f.sa)).sort(ord);
-  const lista=MM_SOLO_ROJO?rojos:rows.slice().sort(ord);
-  const cap=s=>s?s.charAt(0)+s.slice(1).toLowerCase():'';
+  const T=f=>f.pc+f.sc, TA=f=>f.pa+f.sa;
+  const sinAct=rows.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
+  const rojos=rows.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
+  const lista=MM_FILTRO==='sin'?sinAct:(MM_FILTRO==='rojo'?rojos:rows.slice().sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))));
   const nA=mmMesNom(k), nB=mmMesNom(kp), sA=nA.slice(0,3).toUpperCase(), sB=nB.slice(0,3).toUpperCase();
-  const btn=(on,txt,fn)=>`<button onclick="${fn}" style="padding:6px 14px;border-radius:20px;border:1.5px solid ${on?'#cc0000':'#ddd'};background:${on?'#cc0000':'#fff'};color:${on?'#fff':'#333'};font-weight:700;font-size:12px;cursor:pointer">${txt}</button>`;
-  let h=`<div class="mes-tabs">${MMC.meses.map(m=>`<button class="mes-tab${m===k?' active':''}" onclick="mmSetMes(${m})">${mmMesNom(m)}</button>`).join('')}</div>
+  h+=`<div class="mes-tabs">${MMC.meses.map(m=>`<button class="mes-tab${m===k?' active':''}" onclick="mmSetMes(${m})">${mmMesNom(m)}</button>`).join('')}</div>
     <div style="background:linear-gradient(135deg,#13A05F,#0b6b3f);color:#fff;border-radius:14px;padding:14px 18px;margin:0 0 .75rem">
-      <div style="font-size:11px;letter-spacing:2px;font-weight:700;opacity:.85">MI CARTERA MULTIMARCA</div>
+      <div style="font-size:11px;letter-spacing:2px;font-weight:700;opacity:.85">${MM_MODE?(todos?'CARTERA MULTIMARCA · TODO EL EQUIPO':'CARTERA MULTIMARCA · '+quien.toUpperCase()):'MI CARTERA MULTIMARCA'}</div>
       <div style="font-size:18px;font-weight:800;margin-top:2px">${nA} vs ${nB} · a días iguales (al día ${D})</div>
-      <div style="font-size:12px;opacity:.85;margin-top:2px">${rows.length} clientes en tu cartera</div></div>
+      <div style="font-size:12px;opacity:.85;margin-top:2px">${rows.length} clientes en ${MM_MODE?(todos?'la cartera del equipo':'su cartera'):'tu cartera'}</div></div>
     <style>.mm-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:1rem}.mm-kpis .kpi{padding:.7rem .85rem;min-height:92px}.mm-kpis .kpi .lbl{font-size:10px}.mm-kpis .kpi .val{font-size:20px}.mm-kpis .kpi .sub{font-size:11px}@media(max-width:760px){.mm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>
     <div class="mm-kpis">
       ${mmKpi('Volumen Prepago',pc,pa,'')}${mmKpi('Volumen Postpago',sc,sa,'')}
       ${mmKpi('Capilaridad Prepago',cpc,cpa,'puntos')}${mmKpi('Capilaridad Postpago',csc,csa,'puntos')}
       ${mmKpi('Cargo Fijo (S/)',cfc,cfa,'')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
-      ${btn(MM_SOLO_ROJO,`🔴 En rojo (${rojos.length})`,'mmSetFiltro(true)')}${btn(!MM_SOLO_ROJO,`Todos (${rows.length})`,'mmSetFiltro(false)')}
-      <span style="font-size:12px;color:#666">En rojo = activando menos que ${nB} a los mismos días.</span></div>`;
-  if(!lista.length){ h+=card('<div class="empty" style="padding:1.2rem">✅ Ningún cliente en rojo. ¡Bien!</div>'); el.innerHTML=h; return; }
+      ${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='rojo',`🔴 En rojo (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='todos',`Todos (${rows.length})`,"mmSetFiltro('todos')",'#555')}
+      <span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`En rojo = activando menos que ${nB} a los mismos días.`}</span></div>`;
+  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!</div>`); el.innerHTML=h; return; }
   h+=`<div class="table-card"><div class="table-wrap"><table><thead><tr>
-      <th>Cliente</th><th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th></tr></thead><tbody>`;
-  lista.forEach(f=>{ const ta=f.pa+f.sa, tc=f.pc+f.sc;
-    h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}</td><td>${cap(f.dist)}</td>
+      <th>Cliente</th>${todos?'<th>Vendedor</th>':''}<th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th></tr></thead><tbody>`;
+  lista.forEach(f=>{ const ta=TA(f), tc=T(f);
+    h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}</td>${todos?`<td style="font-size:12px">${f.quien}</td>`:''}<td>${cap(f.dist)}</td>
       <td>${fmt(f.pa)} → <b>${fmt(f.pc)}</b></td><td>${fmt(f.sa)} → <b>${fmt(f.sc)}</b></td><td>${fmt(ta)}</td><td><b>${fmt(tc)}</b></td><td>${mmDif(tc,ta)}</td></tr>`; });
   h+=`</tbody></table></div></div>`;
   el.innerHTML=h;
 }
+// Modo "Cartera Multimarca" (?mm=1): vista solo de Multimarca para coordinación (Amparo, Gracie), por vendedor o todo el equipo
+if(MM_MODE){ document.documentElement.classList.add('mmmode'); document.body.classList.add('sec-mm');
+  const h2=document.querySelector('.head h2'); if(h2) h2.textContent='Cartera Multimarca — Equipo MMRECARGA'; }
 
 renderMes(); fillTiendas(); loadLive(); cargarRecarga(); cargarMM(); renderRankingMesTabs(); fillRankingTiendas();
 </script>
