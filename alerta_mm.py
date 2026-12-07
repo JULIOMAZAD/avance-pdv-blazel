@@ -43,12 +43,23 @@ if not meses:
 k = meses[-1]; kp = prev(k); D = maxd[k]
 
 cart = []
-for r in wb['MAESTRO_MM'].iter_rows(min_row=2, values_only=True):
+mrows = wb['MAESTRO_MM'].iter_rows(values_only=True)
+hm = [str(x or '').upper() for x in next(mrows)]
+iRp = next((i for i, x in enumerate(hm) if 'REEMPLAZ' in x), -1)
+for r in mrows:
     if not r or not r[0] or not r[4]:
         continue
     v = str(r[4]).strip()
+    reps = [nd(x) for x in re.split(r'[,;/\s]+', str(r[iRp]))] if iRp >= 0 and iRp < len(r) and r[iRp] is not None else []
     cart.append(dict(dn=nd(r[0]), nom=str(r[2] or '').strip(), dist=str(r[1] or '').strip(),
-                     vend='Por asignar' if SINV.match(v) else tc(v)))
+                     vend='Por asignar' if SINV.match(v) else tc(v), reps=[x for x in reps if x]))
+# DNI que reemplaza a un cliente (mismo punto, otro DNI): sus ventas se suman a ese cliente
+encart = {f['dn'] for f in cart}
+for f in cart:
+    for x in f['reps']:
+        if x != f['dn'] and x not in encart:
+            for kk, vv in agg.get(x, {}).items():
+                agg[f['dn']][kk].extend(vv)
 
 tot = dict(pc=0, pa=0, sc=0, sa=0); sin = []; rojos = 0; porv = defaultdict(int)
 for f in cart:

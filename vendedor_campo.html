@@ -619,7 +619,7 @@ const EXCEL_MM='CONTROL_MULTIMARCA_BLAZEL.xlsx';
 const MES_ES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
 let MMC=null, MM_LOADING=false, MM_MES=null;
 const MM_MODE=new URLSearchParams(location.search).get('mm')==='1';
-let MM_FILTRO=MM_MODE?'sin':'rojo', MM_VEND='__ALL__'; let MM_DIST='';
+let MM_FILTRO=MM_MODE?'sin':'rojo', MM_VEND='__ALL__', MM_Q=''; let MM_DIST='';
 function mmNd(x){ const s=String(x==null?'':x).replace(/\D/g,''); return s?String(parseInt(s,10)):''; }
 function cargarMM(){
   if(MMC||MM_LOADING)return; MM_LOADING=true; renderMM();
@@ -629,33 +629,59 @@ function cargarMM(){
       const wb=XLSX.read(new Uint8Array(buf),{type:'array',sheets:['BASE','MAESTRO_MM','PLANES'],cellDates:true});
       const J=n=>wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null}):[];
       const base=J('BASE'), mae=J('MAESTRO_MM'); if(!base.length||!mae.length)throw new Error('faltan hojas BASE/MAESTRO_MM');
-      const H=base[0].map(x=>String(x||'').toUpperCase()), iF=H.indexOf('FECHA_VENTA'), iM=H.indexOf('MODALIDAD_VENTA'), iD=H.indexOf('DNI_MULTIMARCA'), iP=H.indexOf('PLAN_COMERCIAL');
-      const agg={}, maxd={}, cfb={};
+      const H=base[0].map(x=>String(x||'').toUpperCase()), iF=H.indexOf('FECHA_VENTA'), iM=H.indexOf('MODALIDAD_VENTA'), iD=H.indexOf('DNI_MULTIMARCA'), iP=H.indexOf('PLAN_COMERCIAL'), iS=H.indexOf('SERIE_LECTOR');
+      const agg={}, maxd={}, cfb={}, lect={};
       for(let i=1;i<base.length;i++){ const r=base[i], fv=r[iF]; if(typeof fv!=='string')continue;
         const m=fv.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); if(!m)continue; const k=(+m[1])*100+(+m[2]), d=+m[3];
         if(d>(maxd[k]||0))maxd[k]=d; const dn=mmNd(r[iD]); if(!dn)continue;
         const post=String(r[iM]||'').toUpperCase().indexOf('POST')>=0?1:0;
+        if(iS>=0&&r[iS]){ const L=lect[dn]||(lect[dn]={}); L[r[iS]]=(L[r[iS]]||0)+1; }
         const a=agg[dn]||(agg[dn]={}); (a[k]||(a[k]=[])).push(d*2+post);
         // Cargo fijo del postpago según su plan (ej. "MAX 29.90"); si no trae plan se toma 29.90, el mínimo
         if(post){ const pm=String(iP>=0&&r[iP]!=null?r[iP]:'').match(/(\d+(?:[.,]\d+)?)\s*$/); const pr=pm?parseFloat(pm[1].replace(',','.')):29.9;
           const c=cfb[dn]||(cfb[dn]={}); (c[k]||(c[k]=[])).push([d,pr]); } }
       const prev=k=>(k%100===1)?k-89:k-1;
       const meses=Object.keys(maxd).map(Number).filter(k=>maxd[k]>1&&(maxd[prev(k)]||0)>1).sort((a,b)=>a-b);
+      // Columna opcional en MAESTRO_MM con el/los DNI que REEMPLAZAN al cliente (mismo punto, otro DNI). Sus ventas se suman al cliente.
+      const hM=(mae[0]||[]).map(x=>String(x||'').toUpperCase()), iRp=hM.findIndex(x=>x.indexOf('REEMPLAZ')>=0);
       const cartera=[]; for(let i=1;i<mae.length;i++){ const r=mae[i]; if(!r||!r[0]||!r[4])continue;
-        cartera.push({dn:mmNd(r[0]),dist:String(r[1]||'').trim(),nom:String(r[2]||'').trim(),dir:String(r[3]&&r[3]!==0?r[3]:'').trim(),vend:MM_SINV.test(String(r[4]).trim())?'POR ASIGNAR':String(r[4]).trim()}); }
+        const reps=iRp>=0&&r[iRp]!=null?String(r[iRp]).split(/[,;\/\s]+/).map(mmNd).filter(Boolean):[];
+        cartera.push({dn:mmNd(r[0]),dist:String(r[1]||'').trim(),nom:String(r[2]||'').trim(),dir:String(r[3]&&r[3]!==0?r[3]:'').trim(),vend:MM_SINV.test(String(r[4]).trim())?'POR ASIGNAR':String(r[4]).trim(),reps}); }
+      const enCart=new Set(cartera.map(f=>f.dn)), repDe={};
+      cartera.forEach(f=>{ f.reps=f.reps.filter(x=>x!==f.dn&&!enCart.has(x)); f.reps.forEach(x=>{ repDe[x]=f;
+        Object.entries(agg[x]||{}).forEach(([k,v])=>{ const a=agg[f.dn]||(agg[f.dn]={}); a[k]=(a[k]||[]).concat(v); });
+        Object.entries(cfb[x]||{}).forEach(([k,v])=>{ const c=cfb[f.dn]||(cfb[f.dn]={}); c[k]=(c[k]||[]).concat(v); }); }); });
       const planes=[]; const pr=J('PLANES');
       if(pr.length){ const hd=(pr[0]||[]).map(x=>String(x||'').toUpperCase()); const cF=hd.indexOf('FECHA'), cA=hd.indexOf('ASESOR'), cC=hd.findIndex(x=>x.indexOf('CARGO FIJO')>=0);
         for(let i=1;i<pr.length;i++){ const r=pr[i]; if(!r||!(r[cF] instanceof Date)||!r[cA])continue;
           const mm=String(r[cC]==null?'':r[cC]).replace(',','.').match(/\d+(\.\d+)?/);
           planes.push({k:r[cF].getFullYear()*100+r[cF].getMonth()+1,d:r[cF].getDate(),as:String(r[cA]),cf:mm?parseFloat(mm[0]):0}); } }
       const planesMeses=new Set(planes.map(p=>p.k));
-      MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev}; MM_MES=meses.length?meses[meses.length-1]:null;
+      MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev,lect,enCart,repDe}; MM_MES=meses.length?meses[meses.length-1]:null;
       MM_LOADING=false; renderMM(); })
     .catch(e=>{ console.log('Multimarca no disponible:',e); MM_LOADING=false; MMC={error:String(e)}; renderMM(); });
   if(window.XLSX) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s); }
 }
 function mmEsDe(vendMM,vend){ const a=normTok(vend), b=normTok(vendMM); return a.length>0 && a.every(t=>b.includes(t)); }
 function mmSetFiltro(f){ MM_FILTRO=f; renderMM(); }
+function mmBuscar(v){ MM_Q=v; renderMM(); const i=document.getElementById('mmQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
+function mmNorm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); }
+// Busca un DNI que NO está en la cartera: sus ventas por mes y qué cliente de la cartera usa su mismo lector biométrico
+function mmBuscarFuera(q){
+  const dn=mmNd(q); if(!dn||dn.length<6) return '';
+  if(MMC.enCart.has(dn)) return '';
+  const f0=MMC.repDe[dn];
+  const a=MMC.agg[dn]||{}; const ks=Object.keys(a).map(Number).sort((x,y)=>x-y);
+  const vent=ks.map(k=>`${mmMesNom(k)}: <b>${fmt(a[k].length)}</b>`).join(' · ');
+  if(f0) return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #13A05F">🔁 El DNI <b>${q.trim()}</b> está <b>enlazado como reemplazo</b> de <b>${f0.nom}</b> (${f0.vend}). Sus ventas ya se suman a ese cliente.</div>`;
+  if(!ks.length) return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #999">🔎 El DNI <b>${q.trim()}</b> no está en la cartera y no tiene ventas registradas.</div>`;
+  const L=MMC.lect[dn]||{}; const series=Object.keys(L);
+  const mismos=MMC.cartera.filter(f=>{ const Lf=MMC.lect[f.dn]||{}; return series.some(s=>Lf[s]); });
+  return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #e0a82e">
+    ⚠️ El DNI <b>${q.trim()}</b> <b>no está en la cartera</b>, pero tiene ventas: ${vent}.
+    ${mismos.length?`<div style="margin-top:8px">Usa el <b>mismo lector biométrico</b> que: ${mismos.map(f=>`<b>${f.nom}</b> (DNI ${f.dn}, ${f.vend})`).join(', ')} → <b>posible reemplazo</b>.</div>`:''}
+    <div style="margin-top:8px;font-size:12px;color:#666">Para enlazarlo: en MAESTRO_MM, en la fila del cliente al que reemplaza, escribe este DNI en la columna <b>DNI REEMPLAZO</b>. Corre ACTUALIZAR y sube el Excel.</div></div>`;
+}
 function mmSetMes(k){ MM_MES=k; renderMM(); }
 function mmSetVend(v){ MM_VEND=v; MM_DIST=''; renderMM(); }
 function mmSetDist(d){ MM_DIST=(MM_DIST===d?'':d); renderMM(); }
@@ -749,6 +775,8 @@ function renderMM(){
   const sinAct=rows.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
   const rojos=rows.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
   let lista=MM_FILTRO==='sin'?sinAct:(MM_FILTRO==='rojo'?rojos:rows.slice().sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))));
+  const qq=MM_Q.trim(), qd=mmNd(qq), qn=mmNorm(qq);
+  if(qq){ lista=rows.filter(f=>(qd&&qd.length>=4&&(f.dn.indexOf(qd)>=0||f.reps.some(x=>x.indexOf(qd)>=0)))||(!/^\d+$/.test(qq)&&qn.length>=2&&(mmNorm(f.nom).indexOf(qn)>=0||mmNorm(f.dir).indexOf(qn)>=0))).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))); }
   if(MM_MODE&&MM_DIST) lista=lista.filter(f=>mmDistN(f.dist)===MM_DIST);
   const nA=mmMesNom(k), nB=mmMesNom(kp), sA=nA.slice(0,3).toUpperCase(), sB=nB.slice(0,3).toUpperCase();
   h+=`<div class="mes-tabs">${MMC.meses.map(m=>`<button class="mes-tab${m===k?' active':''}" onclick="mmSetMes(${m})">${mmMesNom(m)}</button>`).join('')}</div>
@@ -765,11 +793,13 @@ function renderMM(){
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
       ${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='rojo',`🔴 En rojo (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='todos',`Todos (${rows.length})`,"mmSetFiltro('todos')",'#555')}
       ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`En rojo = activando menos que ${nB} a los mismos días.`}</span></div>`;
-  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!</div>`); el.innerHTML=h; return; }
+  h+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:.6rem"><input id="mmQ" value="${qq.replace(/"/g,'&quot;')}" oninput="mmBuscar(this.value)" placeholder="🔎 Buscar cliente por DNI / documento o nombre…" style="flex:1;max-width:460px;padding:9px 14px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px;outline:none">${qq?`<button onclick="mmBuscar('')" style="padding:8px 12px;border-radius:10px;border:1.5px solid #ddd;background:#fff;font-weight:700;cursor:pointer">✕ Limpiar</button><span style="font-size:12px;color:#666">${lista.length} resultado${lista.length===1?'':'s'} en ${todos?'todo el equipo':'esta cartera'}</span>`:''}</div>`;
+  if(qq&&MM_MODE&&/^\d+$/.test(qq)&&!lista.length) h+=mmBuscarFuera(qq);
+  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; return; }
   h+=`<div class="table-card"><div class="table-wrap"><table><thead><tr>
       <th>Cliente</th>${todos?'<th>Vendedor</th>':''}<th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th></tr></thead><tbody>`;
   lista.forEach(f=>{ const ta=TA(f), tc=T(f);
-    h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}</td>${todos?`<td style="font-size:12px">${f.quien}</td>`:''}<td>${cap(f.dist)}</td>
+    h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}<div style="font-size:10.5px;color:#999;font-weight:400">DNI ${f.dn}${f.reps.length?` · <span style="color:#0b6b3f;font-weight:700">🔁 reemplazo: ${f.reps.join(', ')}</span>`:''}</div></td>${todos?`<td style="font-size:12px">${f.quien}</td>`:''}<td>${cap(f.dist)}</td>
       <td>${fmt(f.pa)} → <b>${fmt(f.pc)}</b></td><td>${fmt(f.sa)} → <b>${fmt(f.sc)}</b></td><td>${fmt(ta)}</td><td><b>${fmt(tc)}</b></td><td>${mmDif(tc,ta)}</td></tr>`; });
   h+=`</tbody></table></div></div>`;
   el.innerHTML=h;
