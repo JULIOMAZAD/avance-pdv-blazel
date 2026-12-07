@@ -681,6 +681,7 @@ function mmDistritos(rows,fs,k,kp,D,sB,sA){
     o.fa+=cf(f,kp); o.fc+=cf(f,k); });
   const L=Object.values(g).sort((x,y)=>(y.pc+y.pa)-(x.pc+x.pa)||x.n.localeCompare(y.n));
   const T={n:'TOTAL',cli:0}; ['pa','pc','sa','sc','cpa','cpc','csa','csc','fa','fc'].forEach(c=>{ T[c]=L.reduce((s,o)=>s+o[c],0); }); L.forEach(o=>T.cli+=o.cli);
+  const vivo=o=>o.pa+o.pc+o.sa+o.sc+o.fa+o.fc>0||MM_DIST===o.n; const V=L.filter(vivo), cero=L.filter(o=>!vivo(o));
   const f2=v=>Math.round(v).toLocaleString('es-PE');
   const td=(a,c)=>{ const d=c-a, bg=d<0?'background:#fde2e2;color:#b00000;':(d>0?'color:#178a3a;':'color:#999;');
     return `<td style="text-align:center">${f2(a)}</td><td style="text-align:center;font-weight:700">${f2(c)}</td><td style="text-align:center;font-weight:700;${bg}">${d>0?'+':''}${f2(d)}</td>`; };
@@ -691,7 +692,7 @@ function mmDistritos(rows,fs,k,kp,D,sB,sA){
     ${td(o.pa,o.pc)}${td(o.sa,o.sc)}${td(o.cpa,o.cpc)}${td(o.csa,o.csc)}${td(o.fa,o.fc)}</tr>`;
   return `<div class="table-card" style="margin-bottom:.75rem"><div style="padding:10px 14px 4px;font-weight:800;font-size:13px;color:#1a1a2e">📍 AVANCE POR DISTRITO <span style="font-weight:500;color:#888;font-size:12px">· a días iguales (al día ${D}) · toca un distrito para ver sus clientes</span></div>
     <div class="table-wrap"><table><thead><tr><th rowspan="2">Distrito</th>${grp('Volumen Prepago')}${grp('Volumen Postpago')}${grp('Capilaridad Prepago')}${grp('Capilaridad Postpago')}${grp('Cargo Fijo (S/)')}</tr>
-    <tr>${sub}${sub}${sub}${sub}${sub}</tr></thead><tbody>${L.map(o=>fila(o,false)).join('')}${L.length>1?fila(T,true):''}</tbody></table></div></div>`;
+    <tr>${sub}${sub}${sub}${sub}${sub}</tr></thead><tbody>${V.map(o=>fila(o,false)).join('')}${cero.length?`<tr><td colspan="16" style="font-size:11px;color:#888;text-align:left">+ ${cero.length} distrito${cero.length>1?'s':''} sin ventas en ambos meses (${cero.reduce((s,o)=>s+o.cli,0)} clientes): ${cero.map(o=>o.n).join(', ')}</td></tr>`:''}${L.length>1?fila(T,true):''}</tbody></table></div></div>`;
 }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
