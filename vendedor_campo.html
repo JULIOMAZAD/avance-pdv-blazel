@@ -686,11 +686,15 @@ function mmDistCards(L,D,nA,nB){
   if(!L.length) return '';
   const f2=v=>Math.round(v).toLocaleString('es-PE'), cap=t=>t.toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());
   const dd=(c,a)=>{ const d=c-a; return `<b style="color:${d<0?'#cc0000':(d>0?'#22a843':'#888')}">${d>0?'+':''}${f2(d)}</b>`; };
+  const mini=(t,c,a)=>{ const d=c-a, col=d<0?'#cc0000':(d>0?'#1e9e45':'#8a8a8a'), bg=d<0?'#fdecec':(d>0?'#eaf7ef':'#f3f4f6');
+    return `<div style="background:${bg};border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:9.5px;font-weight:800;color:#666;text-transform:uppercase;letter-spacing:.3px">${t}</div>
+      <div style="font-size:15px;font-weight:800;color:#1a1a2e;line-height:1.2">${f2(c)}</div><div style="font-size:10.5px;color:#777">vs ${f2(a)} <b style="color:${col}">${d>0?'+':''}${f2(d)}</b></div></div>`; };
   const card=o=>{ const d=o.pc-o.pa, cls=d<0?'red':(d>0?'green':'amber'), pct=o.pa>0?` (${(d/o.pa*100).toFixed(1)}%)`:'';
     return `<div class="kpi ${cls}" onclick="mmSetDist('${o.n}')" style="cursor:pointer;${MM_DIST===o.n?'box-shadow:0 0 0 2px #13A05F inset;':''}" title="Ver clientes de ${cap(o.n)}">
       <div class="lbl">📍 ${o.n}</div><div class="val">${f2(o.pc)}</div>
-      <div class="sub">vs ${f2(o.pa)} · ${dd(o.pc,o.pa)}${pct}</div>
-      <div class="sub" style="margin-top:6px;color:#888">Post ${f2(o.sc)} <span style="color:#bbb">(${f2(o.sa)})</span> · Puntos ${f2(o.cpc)} <span style="color:#bbb">(${f2(o.cpa)})</span>${o.fc||o.fa?` · CF S/${f2(o.fc)} <span style="color:#bbb">(${f2(o.fa)})</span>`:''}</div></div>`; };
+      <div class="sub" style="font-size:12.5px;color:#555">vs ${f2(o.pa)} · ${dd(o.pc,o.pa)}${pct}</div>
+      <div style="display:grid;grid-template-columns:repeat(${o.fc||o.fa?3:2},1fr);gap:5px;margin-top:8px">
+        ${mini('Postpago',o.sc,o.sa)}${mini('Puntos',o.cpc,o.cpa)}${o.fc||o.fa?mini('C. Fijo S/',o.fc,o.fa):''}</div></div>`; };
   return `<div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:.2rem 0 .45rem">📍 Prepago por distrito · ${nA} vs ${nB} al día ${D} <span style="font-weight:500;text-transform:none;letter-spacing:0">· toca un distrito para ver sus clientes</span></div>
     <div class="mm-kpis">${L.map(card).join('')}</div>`;
 }
