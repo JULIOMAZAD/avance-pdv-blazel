@@ -681,14 +681,18 @@ function mmDistAgg(rows,k,kp,D){
     o.fa+=cf(f,kp); o.fc+=cf(f,k); });
   return Object.values(g).filter(o=>o.pa+o.pc+o.sa+o.sc+o.fa+o.fc>0).sort((x,y)=>(y.pc+y.pa)-(x.pc+x.pa)||x.n.localeCompare(y.n));
 }
-// Líneas por distrito dentro de cada cuadrito: "Comas 178 → 195 +17" (toca para filtrar los clientes)
-function mmDistLineas(L,a,c){
+// Cuadritos por distrito (uno por distrito, mismo estilo de los KPI): prepago mes vs mes anterior a días iguales
+function mmDistCards(L,D,nA,nB){
+  if(!L.length) return '';
   const f2=v=>Math.round(v).toLocaleString('es-PE'), cap=t=>t.toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());
-  const ls=L.filter(o=>o[a]||o[c]); if(!ls.length) return '';
-  return `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e3e3e3">${ls.map(o=>{ const d=o[c]-o[a], col=d<0?'#cc0000':(d>0?'#22a843':'#999');
-    return `<div onclick="mmSetDist('${o.n}')" title="Ver clientes de ${cap(o.n)}" style="display:flex;justify-content:space-between;gap:4px;font-size:10.5px;line-height:1.55;cursor:pointer;border-radius:4px;padding:0 3px;${MM_DIST===o.n?'background:#e8f6ee;':''}">
-      <span style="color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cap(o.n)}</span>
-      <span style="white-space:nowrap;color:#888">${f2(o[a])}→<b style="color:#1a1a2e">${f2(o[c])}</b> <b style="color:${col}">${d>0?'+':''}${f2(d)}</b></span></div>`; }).join('')}</div>`;
+  const dd=(c,a)=>{ const d=c-a; return `<b style="color:${d<0?'#cc0000':(d>0?'#22a843':'#888')}">${d>0?'+':''}${f2(d)}</b>`; };
+  const card=o=>{ const d=o.pc-o.pa, cls=d<0?'red':(d>0?'green':'amber'), pct=o.pa>0?` (${(d/o.pa*100).toFixed(1)}%)`:'';
+    return `<div class="kpi ${cls}" onclick="mmSetDist('${o.n}')" style="cursor:pointer;${MM_DIST===o.n?'box-shadow:0 0 0 2px #13A05F inset;':''}" title="Ver clientes de ${cap(o.n)}">
+      <div class="lbl">📍 ${o.n}</div><div class="val">${f2(o.pc)}</div>
+      <div class="sub">vs ${f2(o.pa)} · ${dd(o.pc,o.pa)}${pct}</div>
+      <div class="sub" style="margin-top:6px;color:#888">Post ${f2(o.sc)} <span style="color:#bbb">(${f2(o.sa)})</span> · Puntos ${f2(o.cpc)} <span style="color:#bbb">(${f2(o.cpa)})</span>${o.fc||o.fa?` · CF S/${f2(o.fc)} <span style="color:#bbb">(${f2(o.fa)})</span>`:''}</div></div>`; };
+  return `<div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:.5px;margin:.2rem 0 .45rem">📍 Prepago por distrito · ${nA} vs ${nB} al día ${D} <span style="font-weight:500;text-transform:none;letter-spacing:0">· toca un distrito para ver sus clientes</span></div>
+    <div class="mm-kpis">${L.map(card).join('')}</div>`;
 }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
@@ -719,7 +723,7 @@ function renderMM(){
   const cfMes=kk=>{ let s=0; fs.forEach(f=>{ ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
   const cfc=cfMes(k), cfa=cfMes(kp);
   const DL=MM_MODE?mmDistAgg(rows,k,kp,D):[];
-  const mmKpiD=(lbl,act,ant,u,ka,kc)=>{ const h0=mmKpi(lbl,act,ant,u); return DL.length?h0.replace(/<\/div>$/,mmDistLineas(DL,ka,kc)+'</div>'):h0; };
+  const mmKpiD=(lbl,act,ant,u)=>mmKpi(lbl,act,ant,u);
   const T=f=>f.pc+f.sc, TA=f=>f.pa+f.sa;
   const sinAct=rows.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
   const rojos=rows.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
@@ -736,6 +740,7 @@ function renderMM(){
       ${mmKpiD('Volumen Prepago',pc,pa,'','pa','pc')}${mmKpiD('Volumen Postpago',sc,sa,'','sa','sc')}
       ${mmKpiD('Capilaridad Prepago',cpc,cpa,'puntos','cpa','cpc')}${mmKpiD('Capilaridad Postpago',csc,csa,'puntos','csa','csc')}
       ${mmKpiD('Cargo Fijo (S/)',cfc,cfa,'','fa','fc')}</div>
+    ${MM_MODE?mmDistCards(DL,D,nA,nB):''}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
       ${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='rojo',`🔴 En rojo (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='todos',`Todos (${rows.length})`,"mmSetFiltro('todos')",'#555')}
       ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`En rojo = activando menos que ${nB} a los mismos días.`}</span></div>`;
