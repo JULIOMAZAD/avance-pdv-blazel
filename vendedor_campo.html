@@ -82,10 +82,21 @@ tr.rk-last .rk-pos{background:#cc0000;color:#fff}
 <style>html.solo .view-tabs,html.solo .pick,html.solo #kpis,html.solo .head .sub{display:none!important}</style>
 <script>var SOLO=(new URLSearchParams(location.search).get("solo")||"").trim();function _nrm(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\s+/g," ").trim();}if(SOLO)document.documentElement.classList.add("solo");</script>
 <div class="wrap">
-  <div class="head">
+  <div class="head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
     <h2>MMRECARGA — Avance por Vendedor</h2>
     <div class="sub">Toca un vendedor de campo para ver su cuota · <strong>c5</strong> · <span id="liveStatus" style="color:#22a843;font-weight:700">cargando…</span></div>
+    </div>
+    <div class="sec-tabs"><button class="sec-tab on" id="secBtn_avance" onclick="setSeccion('avance')">📊 Mi avance</button><button class="sec-tab" id="secBtn_mm" onclick="setSeccion('mm')">🏷️ Multimarca</button></div>
   </div>
+<style>
+.sec-tabs{display:flex;gap:6px}
+.sec-tab{padding:8px 16px;border-radius:20px;border:1.5px solid #ddd;background:#fff;font-weight:700;font-size:13px;cursor:pointer;color:#333}
+.sec-tab.on{background:#cc0000;border-color:#cc0000;color:#fff}
+body.sec-mm #mesTabs,body.sec-mm #infoRow,body.sec-mm #gaugesV,body.sec-mm #kpis,body.sec-mm #tableSection,body.sec-mm #vendTrend{display:none!important}
+body:not(.sec-mm) #mmCartera{display:none}
+</style>
+<script>function setSeccion(s){var mm=s==="mm";document.body.classList.toggle("sec-mm",mm);document.getElementById("secBtn_avance").classList.toggle("on",!mm);document.getElementById("secBtn_mm").classList.toggle("on",mm);if(mm&&typeof switchView==="function"&&document.getElementById("viewVendedor").style.display==="none")switchView("vendedor");window.scrollTo(0,0);}</script>
   <div class="view-tabs">
     <button class="view-tab on" id="viewTabBtn_vendedor" onclick="switchView('vendedor')">Avance por vendedor</button>
     <button class="view-tab" id="viewTabBtn_ranking" onclick="switchView('ranking')">Ranking</button>
@@ -638,7 +649,7 @@ function renderMM(){
   const lista=MM_SOLO_ROJO?rojos:fs.slice().sort((x,y)=>((x.pc+x.sc)-(x.pa+x.sa))-((y.pc+y.sc)-(y.pa+y.sa)));
   const cap=s=>s.charAt(0)+s.slice(1).toLowerCase();
   const btn=(on,txt,fn)=>`<button onclick="${fn}" style="padding:6px 14px;border-radius:20px;border:1.5px solid ${on?'#cc0000':'#ddd'};background:${on?'#cc0000':'#fff'};color:${on?'#fff':'#333'};font-weight:700;font-size:12px;cursor:pointer">${txt}</button>`;
-  let h=`<div style="background:linear-gradient(135deg,#13A05F,#0b6b3f);color:#fff;border-radius:14px;padding:14px 18px;margin:1rem 0 .75rem">
+  let h=`<div style="background:linear-gradient(135deg,#13A05F,#0b6b3f);color:#fff;border-radius:14px;padding:14px 18px;margin:0 0 .75rem">
       <div style="font-size:11px;letter-spacing:2px;font-weight:700;opacity:.85">MI CARTERA MULTIMARCA</div>
       <div style="font-size:18px;font-weight:800;margin-top:2px">${cap(MMC.act)} vs ${cap(MMC.ant)} · a días iguales (al día ${MMC.dia})</div>
       <div style="font-size:12px;opacity:.85;margin-top:2px">${fs.length} clientes en tu cartera</div></div>
