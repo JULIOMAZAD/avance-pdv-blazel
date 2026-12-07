@@ -673,26 +673,22 @@ function mmEquipo(){ const base=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===
     if(base.some(b=>mmEsDe(v,b))||extra.some(e=>normTok(e).join(' ')===normTok(v).join(' ')))return; extra.push(v); });
   const all=base.concat(extra.map(tc)).sort(); const i=all.indexOf('Por Asignar'); if(i>=0){ all.splice(i,1); all.push('Por asignar'); } return all; }
 function mmDistN(d){ return String(d||'SIN DISTRITO').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().replace(/\s+/g,' ').toUpperCase(); }
-// Avance por DISTRITO (solo coordinación y comercial): mismos 5 indicadores a días iguales, por distrito de la cartera
-function mmDistritos(rows,fs,k,kp,D,sB,sA){
+// Avance por DISTRITO (solo coordinación y comercial): mismos indicadores a días iguales, por distrito de la cartera
+function mmDistAgg(rows,k,kp,D){
   const cf=(f,kk)=>{ let s=0; ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); return s; };
   const g={}; rows.forEach(f=>{ const n=mmDistN(f.dist); const o=g[n]||(g[n]={n,cli:0,pa:0,pc:0,sa:0,sc:0,cpa:0,cpc:0,csa:0,csc:0,fa:0,fc:0});
     o.cli++; o.pa+=f.pa;o.pc+=f.pc;o.sa+=f.sa;o.sc+=f.sc; if(f.pa>0)o.cpa++; if(f.pc>0)o.cpc++; if(f.sa>0)o.csa++; if(f.sc>0)o.csc++;
     o.fa+=cf(f,kp); o.fc+=cf(f,k); });
-  const L=Object.values(g).sort((x,y)=>(y.pc+y.pa)-(x.pc+x.pa)||x.n.localeCompare(y.n));
-  const T={n:'TOTAL',cli:0}; ['pa','pc','sa','sc','cpa','cpc','csa','csc','fa','fc'].forEach(c=>{ T[c]=L.reduce((s,o)=>s+o[c],0); }); L.forEach(o=>T.cli+=o.cli);
-  const vivo=o=>o.pa+o.pc+o.sa+o.sc+o.fa+o.fc>0||MM_DIST===o.n; const V=L.filter(vivo), cero=L.filter(o=>!vivo(o));
-  const f2=v=>Math.round(v).toLocaleString('es-PE');
-  const td=(a,c)=>{ const d=c-a, bg=d<0?'background:#fde2e2;color:#b00000;':(d>0?'color:#178a3a;':'color:#999;');
-    return `<td style="text-align:center">${f2(a)}</td><td style="text-align:center;font-weight:700">${f2(c)}</td><td style="text-align:center;font-weight:700;${bg}">${d>0?'+':''}${f2(d)}</td>`; };
-  const grp=t=>`<th colspan="3" style="text-align:center;border-left:2px solid rgba(255,255,255,.25)">${t}</th>`;
-  const sub=`<th style="text-align:center">${sB}</th><th style="text-align:center">${sA}</th><th style="text-align:center">Dif</th>`;
-  const fila=(o,tot)=>`<tr ${tot?'style="background:#f1f3f6;font-weight:800"':`onclick="mmSetDist('${o.n}')" style="cursor:pointer;${MM_DIST===o.n?'background:#e8f6ee':''}"`}>
-    <td style="font-weight:${tot?800:700};white-space:nowrap">${tot?'Total':'📍 '+o.n}<div style="font-size:11px;color:#888;font-weight:400">${o.cli} clientes</div></td>
-    ${td(o.pa,o.pc)}${td(o.sa,o.sc)}${td(o.cpa,o.cpc)}${td(o.csa,o.csc)}${td(o.fa,o.fc)}</tr>`;
-  return `<div class="table-card" style="margin-bottom:.75rem"><div style="padding:10px 14px 4px;font-weight:800;font-size:13px;color:#1a1a2e">📍 AVANCE POR DISTRITO <span style="font-weight:500;color:#888;font-size:12px">· a días iguales (al día ${D}) · toca un distrito para ver sus clientes</span></div>
-    <div class="table-wrap"><table><thead><tr><th rowspan="2">Distrito</th>${grp('Volumen Prepago')}${grp('Volumen Postpago')}${grp('Capilaridad Prepago')}${grp('Capilaridad Postpago')}${grp('Cargo Fijo (S/)')}</tr>
-    <tr>${sub}${sub}${sub}${sub}${sub}</tr></thead><tbody>${V.map(o=>fila(o,false)).join('')}${cero.length?`<tr><td colspan="16" style="font-size:11px;color:#888;text-align:left">+ ${cero.length} distrito${cero.length>1?'s':''} sin ventas en ambos meses (${cero.reduce((s,o)=>s+o.cli,0)} clientes): ${cero.map(o=>o.n).join(', ')}</td></tr>`:''}${L.length>1?fila(T,true):''}</tbody></table></div></div>`;
+  return Object.values(g).filter(o=>o.pa+o.pc+o.sa+o.sc+o.fa+o.fc>0).sort((x,y)=>(y.pc+y.pa)-(x.pc+x.pa)||x.n.localeCompare(y.n));
+}
+// Líneas por distrito dentro de cada cuadrito: "Comas 178 → 195 +17" (toca para filtrar los clientes)
+function mmDistLineas(L,a,c){
+  const f2=v=>Math.round(v).toLocaleString('es-PE'), cap=t=>t.toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());
+  const ls=L.filter(o=>o[a]||o[c]); if(!ls.length) return '';
+  return `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e3e3e3">${ls.map(o=>{ const d=o[c]-o[a], col=d<0?'#cc0000':(d>0?'#22a843':'#999');
+    return `<div onclick="mmSetDist('${o.n}')" title="Ver clientes de ${cap(o.n)}" style="display:flex;justify-content:space-between;gap:4px;font-size:10.5px;line-height:1.55;cursor:pointer;border-radius:4px;padding:0 3px;${MM_DIST===o.n?'background:#e8f6ee;':''}">
+      <span style="color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cap(o.n)}</span>
+      <span style="white-space:nowrap;color:#888">${f2(o[a])}→<b style="color:#1a1a2e">${f2(o[c])}</b> <b style="color:${col}">${d>0?'+':''}${f2(d)}</b></span></div>`; }).join('')}</div>`;
 }
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
@@ -722,6 +718,8 @@ function renderMM(){
   // (columna PLAN_COMERCIAL, ej. "MAX 29.90"). Si la línea no trae plan se cuenta 29.90, el plan más bajo.
   const cfMes=kk=>{ let s=0; fs.forEach(f=>{ ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
   const cfc=cfMes(k), cfa=cfMes(kp);
+  const DL=MM_MODE?mmDistAgg(rows,k,kp,D):[];
+  const mmKpiD=(lbl,act,ant,u,ka,kc)=>{ const h0=mmKpi(lbl,act,ant,u); return DL.length?h0.replace(/<\/div>$/,mmDistLineas(DL,ka,kc)+'</div>'):h0; };
   const T=f=>f.pc+f.sc, TA=f=>f.pa+f.sa;
   const sinAct=rows.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
   const rojos=rows.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
@@ -733,12 +731,11 @@ function renderMM(){
       <div style="font-size:11px;letter-spacing:2px;font-weight:700;opacity:.85">${MM_MODE?(todos?'CARTERA MULTIMARCA · TODO EL EQUIPO':'CARTERA MULTIMARCA · '+quien.toUpperCase()):'MI CARTERA MULTIMARCA'}</div>
       <div style="font-size:18px;font-weight:800;margin-top:2px">${nA} vs ${nB} · a días iguales (al día ${D})</div>
       <div style="font-size:12px;opacity:.85;margin-top:2px">${rows.length} clientes en ${MM_MODE?(todos?'la cartera del equipo':'su cartera'):'tu cartera'}</div></div>
-    <style>.mm-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:1rem}.mm-kpis .kpi{padding:.7rem .85rem;min-height:92px}.mm-kpis .kpi .lbl{font-size:10px}.mm-kpis .kpi .val{font-size:20px}.mm-kpis .kpi .sub{font-size:11px}@media(max-width:760px){.mm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>
+    <style>.mm-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:1rem}.mm-kpis{align-items:start}.mm-kpis .kpi{padding:.7rem .85rem;min-height:92px}.mm-kpis .kpi .lbl{font-size:10px}.mm-kpis .kpi .val{font-size:20px}.mm-kpis .kpi .sub{font-size:11px}@media(max-width:760px){.mm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>
     <div class="mm-kpis">
-      ${mmKpi('Volumen Prepago',pc,pa,'')}${mmKpi('Volumen Postpago',sc,sa,'')}
-      ${mmKpi('Capilaridad Prepago',cpc,cpa,'puntos')}${mmKpi('Capilaridad Postpago',csc,csa,'puntos')}
-      ${mmKpi('Cargo Fijo (S/)',cfc,cfa,'')}</div>
-    ${MM_MODE?mmDistritos(rows,fs,k,kp,D,sB,sA):''}
+      ${mmKpiD('Volumen Prepago',pc,pa,'','pa','pc')}${mmKpiD('Volumen Postpago',sc,sa,'','sa','sc')}
+      ${mmKpiD('Capilaridad Prepago',cpc,cpa,'puntos','cpa','cpc')}${mmKpiD('Capilaridad Postpago',csc,csa,'puntos','csa','csc')}
+      ${mmKpiD('Cargo Fijo (S/)',cfc,cfa,'','fa','fc')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
       ${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='rojo',`🔴 En rojo (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='todos',`Todos (${rows.length})`,"mmSetFiltro('todos')",'#555')}
       ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`En rojo = activando menos que ${nB} a los mismos días.`}</span></div>`;
