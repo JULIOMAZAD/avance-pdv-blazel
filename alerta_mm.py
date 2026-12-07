@@ -51,8 +51,22 @@ for r in mrows:
         continue
     v = str(r[4]).strip()
     reps = [nd(x) for x in re.split(r'[,;/\s]+', str(r[iRp]))] if iRp >= 0 and iRp < len(r) and r[iRp] is not None else []
-    cart.append(dict(dn=nd(r[0]), nom=str(r[2] or '').strip(), dist=str(r[1] or '').strip(),
+    cart.append(dict(dn=nd(r[0]), nom=str(r[2] or '').strip(), dist=str(r[1] or '').strip(), dir=str(r[3] or '').strip(),
                      vend='Por asignar' if SINV.match(v) else tc(v), reps=[x for x in reps if x]))
+# Mismo punto con otro DNI: filas con el MISMO nombre y direccion se juntan en la primera (el DNI nuevo cuenta como reemplazo)
+def _nk(t):
+    import unicodedata
+    t = unicodedata.normalize('NFD', str(t or ''))
+    return ' '.join(''.join(ch for ch in t if unicodedata.category(ch) != 'Mn').upper().split())
+_vis, _cart = {}, []
+for f in cart:
+    key = _nk(f['nom']) + '|' + _nk(f.get('dir', ''))
+    if _nk(f['nom']) and key in _vis and _vis[key]['dn'] != f['dn']:
+        _vis[key]['reps'] += [f['dn']] + f['reps']
+        continue
+    _vis.setdefault(key, f) if _nk(f['nom']) else None
+    _cart.append(f)
+cart = _cart
 # DNI que reemplaza a un cliente (mismo punto, otro DNI): sus ventas se suman a ese cliente
 encart = {f['dn'] for f in cart}
 for f in cart:
