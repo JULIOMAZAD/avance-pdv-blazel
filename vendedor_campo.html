@@ -619,7 +619,7 @@ const EXCEL_MM='CONTROL_MULTIMARCA_BLAZEL.xlsx';
 const MES_ES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
 let MMC=null, MM_LOADING=false, MM_MES=null;
 const MM_MODE=new URLSearchParams(location.search).get('mm')==='1';
-let MM_FILTRO=MM_MODE?'sin':'rojo', MM_VEND='__ALL__', MM_Q=''; let MM_DIST='';
+let MM_FILTRO='rojo', MM_VEND='__ALL__', MM_Q=''; let MM_DIST='';
 function mmNd(x){ const s=String(x==null?'':x).replace(/\D/g,''); return s?String(parseInt(s,10)):''; }
 function cargarMM(){
   if(MMC||MM_LOADING)return; MM_LOADING=true; renderMM();
@@ -746,6 +746,32 @@ function mmDistCards(L,D,nA,nB){
     <span style="font-size:12px;color:#888">${nA} vs ${nB} · a días iguales (al día ${D}) · toca un distrito para ver sus clientes</span></div>
   <div class="dc-wrap">${L.map(card).join('')}</div>`;
 }
+// Análisis de la caída de PREPAGO (lo que pesa): cuántos bajan/suben, los 5 que más caen y por vendedor
+function mmAnalisis(R,D,nA,nB,todos,vendDe,cap){
+  if(!R.length) return '';
+  const f2=v=>Math.round(v).toLocaleString('es-PE'), sg=v=>(v>0?'+':'')+f2(v);
+  const pa=R.reduce((t,f)=>t+f.pa,0), pc=R.reduce((t,f)=>t+f.pc,0), net=pc-pa;
+  const baj=R.filter(f=>f.pc<f.pa), sub=R.filter(f=>f.pc>f.pa), sin=baj.filter(f=>f.pc===0);
+  const sB=baj.reduce((t,f)=>t+f.pc-f.pa,0), sS=sub.reduce((t,f)=>t+f.pc-f.pa,0);
+  const top=baj.slice().sort((x,y)=>(x.pc-x.pa)-(y.pc-y.pa)).slice(0,5);
+  const corto=v=>{ const t=String(v||'').trim(); if(/^(por asignar|vendedor\s*\d+|blazel)$/i.test(t)) return cap(t.toUpperCase()); const w=t.split(/\s+/); return w[0]?cap(w[0].toUpperCase()):''; };
+  const pv={}; if(todos) baj.forEach(f=>{ const v=vendDe(f); pv[v]=(pv[v]||0)+(f.pc-f.pa); });
+  const pvL=Object.entries(pv).sort((a,b)=>a[1]-b[1]).slice(0,6);
+  const alcance=MM_DIST?cap(MM_DIST.toLowerCase()).replace(/\b\w/g,c=>c.toUpperCase()):(todos?'todo el equipo':'esta cartera');
+  const t1=top[0], pct=t1&&net<0?Math.round((t1.pa-t1.pc)/(-net)*100):0;
+  return `<div class="table-card" style="padding:16px 18px;margin-bottom:1rem;border-left:4px solid ${net<0?'#cc0000':'#1e9e45'}">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+      <div style="font-size:15px;font-weight:800;color:#1a1a2e">📊 Análisis prepago · ${alcance}</div>
+      <div style="font-size:12px;color:#888">${nA} vs ${nB} al día ${D}</div></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 12px">
+      <div style="background:#f3f4f6;border-radius:10px;padding:8px 14px"><div style="font-size:10.5px;color:#777;font-weight:800;text-transform:uppercase">Neto</div><div style="font-size:20px;font-weight:800;color:${net<0?'#cc0000':'#1e9e45'}">${sg(net)}</div><div style="font-size:11.5px;color:#888">${f2(pa)} → ${f2(pc)}</div></div>
+      <div style="background:#fdecec;border-radius:10px;padding:8px 14px"><div style="font-size:10.5px;color:#a33;font-weight:800;text-transform:uppercase">🔴 Bajan</div><div style="font-size:20px;font-weight:800;color:#cc0000">${f2(baj.length)} <span style="font-size:13px">clientes</span></div><div style="font-size:11.5px;color:#a33">${sg(sB)} activaciones · ${f2(sin.length)} sin activar</div></div>
+      <div style="background:#eaf7ef;border-radius:10px;padding:8px 14px"><div style="font-size:10.5px;color:#1a7a3e;font-weight:800;text-transform:uppercase">🟢 Suben</div><div style="font-size:20px;font-weight:800;color:#1e9e45">${f2(sub.length)} <span style="font-size:13px">clientes</span></div><div style="font-size:11.5px;color:#1a7a3e">${sg(sS)} activaciones</div></div></div>
+    ${top.length?`<div style="font-size:13px;font-weight:800;color:#1a1a2e;margin-bottom:4px">Los que más pesan en la caída:</div>
+    <ol style="margin:0 0 8px 18px;padding:0;font-size:13px;color:#333;line-height:1.6">${top.map((f,i)=>`<li><b>${f.nom}</b> <span style="color:#888">(${corto(vendDe(f))})</span>: ${f2(f.pa)} → ${f2(f.pc)} <b style="color:#cc0000">(${sg(f.pc-f.pa)})</b>${i===0&&pct>=40?` <span style="color:#a33;font-size:12px">— solo este cliente explica el ${pct}% de la caída neta</span>`:''}</li>`).join('')}</ol>`:''}
+    ${todos&&pvL.length?`<div style="font-size:13px;color:#333"><b>Por vendedor, la caída se concentra en:</b> ${pvL.map(([v,x])=>`${corto(v)} <b style="color:#cc0000">${sg(x)}</b>`).join(' · ')}</div>`:''}
+  </div>`;
+}
 function renderMM(){
   const el=document.getElementById('mmCartera'); if(!el)return;
   if(!curVend&&!MM_MODE){ el.innerHTML=''; return; }
@@ -777,9 +803,11 @@ function renderMM(){
   const DL=MM_MODE?mmDistAgg(rows,k,kp,D):[];
   const mmKpiD=(lbl,act,ant,u)=>mmKpi(lbl,act,ant,u);
   const T=f=>f.pc+f.sc, TA=f=>f.pa+f.sa;
-  const sinAct=rows.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
-  const rojos=rows.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
-  let lista=MM_FILTRO==='sin'?sinAct:(MM_FILTRO==='rojo'?rojos:rows.slice().sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))));
+  // Si hay un distrito elegido, la lista, los contadores y el análisis son solo de ese distrito
+  const rowsD=MM_MODE&&MM_DIST?rows.filter(f=>mmDistN(f.dist)===MM_DIST):rows;
+  const sinAct=rowsD.filter(f=>T(f)===0&&TA(f)>0).sort((x,y)=>TA(y)-TA(x));
+  const rojos=rowsD.filter(f=>T(f)<TA(f)).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y)));
+  let lista=MM_FILTRO==='sin'?sinAct:(MM_FILTRO==='rojo'?rojos:rowsD.slice().sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))));
   const qq=MM_Q.trim(), qd=mmNd(qq), qn=mmNorm(qq);
   if(qq){ lista=rows.filter(f=>(qd&&qd.length>=4&&(f.dn.indexOf(qd)>=0||f.reps.some(x=>x.indexOf(qd)>=0)))||(!/^\d+$/.test(qq)&&qn.length>=2&&(mmNorm(f.nom).indexOf(qn)>=0||mmNorm(f.dir).indexOf(qn)>=0))).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))); }
   if(MM_MODE&&MM_DIST) lista=lista.filter(f=>mmDistN(f.dist)===MM_DIST);
@@ -795,9 +823,10 @@ function renderMM(){
       ${mmKpiD('Capilaridad Prepago',cpc,cpa,'','cpa','cpc')}${mmKpiD('Capilaridad Postpago',csc,csa,'','csa','csc')}
       ${mmKpiD('Cargo Fijo (S/)',cfc,cfa,'','fa','fc')}</div>
     ${MM_MODE?mmDistCards(DL,D,nA,nB):''}
+    ${MM_MODE?mmAnalisis(rowsD,D,nA,nB,todos,vendDe,cap):''}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
-      ${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='rojo',`🔴 En rojo (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='todos',`Todos (${rows.length})`,"mmSetFiltro('todos')",'#555')}
-      ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`En rojo = activando menos que ${nB} a los mismos días.`}</span></div>`;
+      ${chip(MM_FILTRO==='rojo',`🔴 Bajando (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='todos',`Todos (${rowsD.length})`,"mmSetFiltro('todos')",'#555')}
+      ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`Bajando = activan menos que en ${nB} a los mismos días, de la mayor caída a la menor.`}</span></div>`;
   h+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:.6rem"><input id="mmQ" value="${qq.replace(/"/g,'&quot;')}" oninput="mmBuscar(this.value)" placeholder="🔎 Buscar cliente por DNI / documento o nombre…" style="flex:1;max-width:460px;padding:9px 14px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px;outline:none">${qq?`<button onclick="mmBuscar('')" style="padding:8px 12px;border-radius:10px;border:1.5px solid #ddd;background:#fff;font-weight:700;cursor:pointer">✕ Limpiar</button><span style="font-size:12px;color:#666">${lista.length} resultado${lista.length===1?'':'s'} en ${todos?'todo el equipo':'esta cartera'}</span>`:''}</div>`;
   if(qq&&MM_MODE&&/^\d+$/.test(qq)&&!lista.length) h+=mmBuscarFuera(qq);
   if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; return; }
