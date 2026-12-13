@@ -770,15 +770,15 @@
     // Pega aquí la URL del Web App de Apps Script (ver Code.gs adjunto).
     const API_URL = 'https://script.google.com/macros/s/AKfycbzsqWyQQZU-0crkwmb4TRGmkQzkHhpNHAPXqH6g4nYAzg98r_9CvBljJewbNUngu09DYg/exec';
 
-    // ==== USUARIOS AUTORIZADOS ====
-    // Cambia estas claves antes de compartir el enlace.
-    const USERS = {
-      jmaza:   { pass: 'blazel2026',  label: 'Julio Maza' },
-      amparo:  { pass: 'blazel2026',  label: 'Amparo Suárez' },
-    };
-    // Clave interna para permitir entrada automática desde el hub principal
-    // (no la ve el usuario, solo se usa en el enlace que arma el hub).
-    const AUTO_KEY = 'blazel-hub-2026';
+    // ==== LOGIN (dic 2026) ====
+    // Se entra con el MISMO usuario y contraseña del avance (COMERCIAL o AMPARO).
+    // Las contraseñas las revisa el servidor; aquí no hay ninguna.
+    // Si vienes desde el avance, ya traes tu pase y entras directo.
+    const URL_LOGIN = 'https://script.google.com/macros/s/AKfycbxlm0VRD8L88rtmDJStmEM1JkcOvO3DbZIQAM8VcVBbRF5nwbS_HpH35QsvNPK-RK9H/exec';
+    const ALIAS_USUARIO = { jmaza: 'COMERCIAL', comercial: 'COMERCIAL', amparo: 'AMPARO' };
+    function getToken() { try { return sessionStorage.getItem('blazelToken') || ''; } catch (e) { return ''; } }
+    function setToken(t) { try { if (t) sessionStorage.setItem('blazelToken', t); else sessionStorage.removeItem('blazelToken'); } catch (e) {} }
+    function sesionVencida(json) { return json && json.error === 'sesion'; }
 
     const state = { empleados: [], postulantes: [] };
     const meta = { lastSavedAt: '', lastBackupAt: '' };
@@ -786,24 +786,37 @@
     let syncTimer = null;
 
     // ==== LOGIN ====
-    function doLogin() {
-      const u = document.getElementById('loginUser').value.trim().toLowerCase();
+    let loginEnCurso = false;
+    async function doLogin() {
+      if (loginEnCurso) return;
+      const escrito = document.getElementById('loginUser').value.trim().toLowerCase();
+      const u = ALIAS_USUARIO[escrito] || escrito.toUpperCase();
       const p = document.getElementById('loginPass').value;
-      const found = USERS[u];
       const errBox = document.getElementById('loginError');
-      if (!found || found.pass !== p) {
-        errBox.textContent = 'Usuario o clave incorrectos.';
-        return;
+      if (!escrito || !p) { errBox.textContent = 'Escribe tu usuario y tu clave.'; return; }
+      loginEnCurso = true;
+      errBox.textContent = 'Verificando...';
+      try {
+        const res = await fetch(URL_LOGIN, { method: 'POST', body: JSON.stringify({ modo: 'login', u: u, p: p }) });
+        const d = await res.json();
+        if (!d || !d.ok || !d.token) { errBox.textContent = (d && d.error) || 'Usuario o clave incorrectos.'; return; }
+        setToken(d.token);
+        errBox.textContent = '';
+        currentUser = { id: u, label: u };
+        enterApp();
+      } catch (e) {
+        errBox.textContent = 'Sin conexión. Intenta de nuevo.';
+      } finally {
+        loginEnCurso = false;
       }
-      errBox.textContent = '';
-      currentUser = { id: u, label: found.label };
-      localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
-      enterApp();
     }
 
-    function logout() {
+    function logout(mensaje) {
+      setToken('');
       localStorage.removeItem(SESSION_KEY);
       currentUser = null;
+      const eb = document.getElementById('loginError');
+      if (eb) eb.textContent = (typeof mensaje === 'string') ? mensaje : '';
       document.getElementById('appRoot').classList.add('hidden-app');
       document.getElementById('loginOverlay').style.display = 'flex';
       document.getElementById('loginUser').value = '';
@@ -811,16 +824,9 @@
     }
 
     function checkSession() {
-      try {
-        const raw = localStorage.getItem(SESSION_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && USERS[parsed.id]) {
-            currentUser = parsed;
-            return true;
-          }
-        }
-      } catch (e) { /* ignore */ }
+      // La sesión vieja (guardada sin pase) ya no sirve.
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+      if (getToken()) { currentUser = { id: '', label: '...' }; return true; }
       return false;
     }
 
@@ -855,8 +861,13 @@
       }
       setSyncStatus('busy', 'Sincronizando...');
       try {
-        const res = await fetch(API_URL, { method: 'GET' });
+        const res = await fetch(API_URL + '?token=' + encodeURIComponent(getToken()), { method: 'GET' });
         const json = await res.json();
+        if (sesionVencida(json)) { logout('Tu sesión venció. Vuelve a ingresar.'); return; }
+        if (json && json.usuario) {
+          currentUser.label = json.usuario;
+          document.getElementById('currentUserLabel').textContent = json.usuario;
+        }
         if (json && json.ok && json.data) {
           const cloudTotal = (json.data.empleados || []).length + (json.data.postulantes || []).length;
           const localTotal = (state.empleados || []).length + (state.postulantes || []).length;
@@ -894,9 +905,10 @@
       }
       setSyncStatus('busy', 'Guardando en la nube...');
       try {
-        const payload = { action: 'save', user: currentUser ? currentUser.label : 'desconocido', data: { empleados: state.empleados, postulantes: state.postulantes } };
+        const payload = { action: 'save', token: getToken(), data: { empleados: state.empleados, postulantes: state.postulantes } };
         const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
         const json = await res.json();
+        if (sesionVencida(json)) { logout('Tu sesión venció. Vuelve a ingresar. Tus cambios quedaron guardados en este navegador.'); return; }
         if (json && json.ok) {
           setSyncStatus('ok', 'Guardado en la nube ' + fmtDateTime(json.savedAt));
         } else {
@@ -2482,21 +2494,7 @@
       if (e.key === 'Enter') doLogin();
     });
 
-    function checkAutoLogin() {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const auto = params.get('auto');
-        const key = params.get('key');
-        if (auto && key === AUTO_KEY && USERS[auto]) {
-          currentUser = { id: auto, label: USERS[auto].label };
-          localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
-          return true;
-        }
-      } catch (e) { /* ignore */ }
-      return false;
-    }
-
-    if (checkAutoLogin() || checkSession()) {
+    if (checkSession()) {
       enterApp();
     }
   </script>

@@ -458,8 +458,7 @@ async function cargarMeses(){
   curMes=latest; gerMes=latest; recarMes=latest;
 }
 
-const AUTO_KEY = 'blazel-hub-2026';
-const HUB_TO_PERSONAL = { "COMERCIAL":"jmaza", "AMPARO":"amparo" };
+
 let curLoginType = "";
 let curTienda="", curMes=MESES[MESES.length-1].key, cache={};
 let gerenteMode=false, comercialMode=false, gerMes=curMes, gerMode="all", gerSel=new Set();
@@ -607,9 +606,8 @@ function abrirCanalAmparo(tienda){
   loadData(curMes);
 }
 function abrirPersonal(ret){
-  const u = HUB_TO_PERSONAL[curLoginType] || "";
-  const url = u ? ("CONTROL_DE_PERSONAL.html?auto="+u+"&key="+AUTO_KEY) : "CONTROL_DE_PERSONAL.html";
-  openEmbed(url,"🗂️ Control de Personal",ret||"gerScreen");
+  // Control de Personal usa el mismo pase de sesión del avance (sessionStorage), entra directo.
+  openEmbed("CONTROL_DE_PERSONAL.html","🗂️ Control de Personal",ret||"gerScreen");
 }
 function toggleHideKpis(){
       var on = document.body.classList.toggle("hide-kpis");

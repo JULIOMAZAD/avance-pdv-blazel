@@ -139,6 +139,9 @@ const HOJA_CAMPO="avance campo"; // pestaña del archivo mensual que alimenta es
 const SCRIPT_URL="https://script.google.com/macros/s/AKfycbxlm0VRD8L88rtmDJStmEM1JkcOvO3DbZIQAM8VcVBbRF5nwbS_HpH35QsvNPK-RK9H/exec";
 const MES_MAP={'enero':1,'febrero':2,'marzo':3,'abril':4,'mayo':5,'junio':6,'julio':7,'agosto':8,'septiembre':9,'setiembre':9,'octubre':10,'noviembre':11,'diciembre':12};
 const DIAS_MES={1:31,2:28,3:31,4:30,5:31,6:30,7:31,8:31,9:30,10:31,11:30,12:31};
+// Año de cada mes cargado (los últimos 12 meses pueden cruzar de un año a otro)
+const ANIO_DE_MES={};
+function mOrd(m){ return (ANIO_DE_MES[m]||0)*12+m; }
 const CAT_MAP={'alta prepago':'Alta Prepago','portab. prepago':'Portabilidad Prepago','portabilidad prepago':'Portabilidad Prepago','packs prepago':'Packs Prepago','portab. postpago':'Portabilidad Postpago','portabilidad postpago':'Portabilidad Postpago','altas postpago':'Altas Postpago','packs postpago':'Packs Postpago','lineas adic. postpago':'Líneas Adicionales Postpago','líneas adicionales postpago':'Líneas Adicionales Postpago','lineas adicionales postpago':'Líneas Adicionales Postpago','hfc':'HFC','ugis inalambricos':'UGIS Inalámbricos','ugis inalámbricos':'UGIS Inalámbricos','cargo fijo promedio':'Promedio Cargo Fijo','promedio cargo fijo':'Promedio Cargo Fijo','avance cargo fijo':'Avance Cargo Fijo','olo':'OLO','accesorios':'Accesorios','portab. cf >=95.50':'Portabilidad CF >=95.50','portabilidad cf >=95.50':'Portabilidad CF >=95.50'};
 function toNum(x){if(typeof x==='number')return x;if(x==null)return 0;let s=String(x).replace(/s\/\.?/ig,'').replace(/%/g,'').replace(/\s/g,'').replace(/,/g,'');s=s.replace(/[^0-9.\-]/g,'');const n=parseFloat(s);return isNaN(n)?0:n;}
 function canonCat(s){s=(s||'').trim();return CAT_MAP[s.toLowerCase()]||s;}
@@ -172,11 +175,14 @@ async function loadLive(){
   setStatus('actualizando…');
   try{
     const sep=SCRIPT_URL.includes('?')?'&':'?';
-    const cand=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    // los últimos 12 meses hasta hoy, cada uno con su año (sirve al pasar de diciembre a enero)
+    const NOMBRES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    const hoy=new Date(); const cand=[]; const anioDe={};
+    for(let k=0;k<12;k++){ const d=new Date(hoy.getFullYear(),hoy.getMonth()-k,1); const mn=NOMBRES[d.getMonth()]; cand.push(mn); anioDe[mn]=d.getFullYear(); }
     const ALT={SETIEMBRE:'SEPTIEMBRE'};
     const porMes={};
     await Promise.all(cand.map(async mn=>{
-      try{ const r=await fetch(`${SCRIPT_URL}${sep}tienda=${encodeURIComponent(HOJA_CAMPO)}&mes=${mn}&ocultas=1`); const jj=await r.json();
+      try{ const r=await fetch(`${SCRIPT_URL}${sep}tienda=${encodeURIComponent(HOJA_CAMPO)}&mes=${mn}&anio=${anioDe[mn]}&ocultas=1`); const jj=await r.json();
         if(jj&&!jj.error&&Array.isArray(jj.data)&&jj.data.length>6){
           // el mes REAL que trae la hoja (celda junto al día de avance) debe coincidir con lo pedido
           let mm=String((jj.data[2]||[])[7]||'').trim().toUpperCase(); mm=ALT[mm]||mm;
@@ -184,8 +190,9 @@ async function loadLive(){
         } }catch(e){}
     }));
     let all=[];
-    Object.keys(porMes).sort((x,y)=>(MES_MAP[x]||0)-(MES_MAP[y]||0)).forEach(mn=>{ all=all.concat(parseStackedRows(porMes[mn].data,MES_MAP[mn],2026,porMes[mn].ocultas)); });
-    if(all.length){DATA=all; const mx=Math.max.apply(null,DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m).concat([0])); if(mx>0)curMes=mx; const dd=(DATA.find(r=>r.m===curMes)||DATA[0]); renderMes();fillTiendas();renderRankingMesTabs();fillRankingTiendas();setStatus('en vivo · día '+(dd?dd.d:'?'));}
+    Object.keys(porMes).forEach(mn=>{ ANIO_DE_MES[MES_MAP[mn]]=anioDe[mn]; });
+    Object.keys(porMes).sort((x,y)=>mOrd(MES_MAP[x])-mOrd(MES_MAP[y])).forEach(mn=>{ all=all.concat(parseStackedRows(porMes[mn].data,MES_MAP[mn],anioDe[mn],porMes[mn].ocultas)); });
+    if(all.length){DATA=all; const mx=DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m).sort((a,b)=>mOrd(b)-mOrd(a))[0]||0; if(mx>0)curMes=mx; const dd=(DATA.find(r=>r.m===curMes)||DATA[0]); renderMes();fillTiendas();renderRankingMesTabs();fillRankingTiendas();setStatus('en vivo · día '+(dd?dd.d:'?'));}
     else setStatus('sin datos — revisa la pestaña AVANCE CAMPO');
   }catch(e){ setStatus('sin conexión'); }
 }
@@ -268,9 +275,9 @@ function switchView(v){
   if(!isVend){ rkMes=curMes; renderRankingMesTabs(); fillRankingTiendas(); }
 }
 function renderRankingMesTabs(){
-  const meses=[...new Set(DATA.map(r=>r.m))].sort((a,b)=>a-b);
+  const meses=[...new Set(DATA.map(r=>r.m))].sort((a,b)=>mOrd(a)-mOrd(b));
   document.getElementById("mesTabsR").innerHTML=meses.map(m=>
-    `<button class="mes-tab${m===rkMes?" active":""}" onclick="selRkMes(${m})">${MES_N[m]} 2026</button>`).join("");
+    `<button class="mes-tab${m===rkMes?" active":""}" onclick="selRkMes(${m})">${MES_N[m]} ${ANIO_DE_MES[m]||""}</button>`).join("");
 }
 function selRkMes(m){rkMes=m;renderRankingMesTabs();fillRankingTiendas();}
 function fillRankingTiendas(){
@@ -282,7 +289,7 @@ function fillRankingTiendas(){
   renderRanking();
 }
 function computeStreakBajo(nombre, mesActual){
-  const allMeses=[...new Set(DATA.map(r=>r.m))].sort((a,b)=>a-b);
+  const allMeses=[...new Set(DATA.map(r=>r.m))].sort((a,b)=>mOrd(a)-mOrd(b));
   let idx=allMeses.indexOf(mesActual);
   if(idx===-1) return 0;
   let streak=0;
@@ -327,9 +334,9 @@ function clsByPct(p){return p>=1?"green":(p>=0.8?"amber":"red");}
 function rowsFor(mes,ti,vend){return DATA.filter(r=>r.m===mes&&r.ti===ti&&r.n===vend);}
 
 function renderMes(){
-  const meses=[...new Set(DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m))].sort((a,b)=>a-b);
+  const meses=[...new Set(DATA.filter(r=>!SOLO||_nrm(r.n)===_nrm(SOLO)).map(r=>r.m))].sort((a,b)=>mOrd(a)-mOrd(b));
   document.getElementById("mesTabs").innerHTML=meses.map(m=>
-    `<button class="mes-tab${m===curMes?" active":""}" onclick="selMes(${m})">${MES_N[m]} 2026</button>`).join("");
+    `<button class="mes-tab${m===curMes?" active":""}" onclick="selMes(${m})">${MES_N[m]} ${ANIO_DE_MES[m]||""}</button>`).join("");
 }
 function selMes(m){curMes=m;renderMes();fillTiendas();}
 
@@ -384,7 +391,7 @@ function render(){
 
   document.getElementById("gaugesV").innerHTML=gaugesRowV(byC,cf);
   // Tabla por producto (unidades)
-  let html=`<div class="table-card"><div class="vtitle"><div class="vt-sup">Avance de ventas · ${curTienda}</div><div class="vt-name">${cleanName(curVend)}</div><div class="vt-sub">${MES_N[curMes]} 2026 · Día ${dia} de ${dm}</div></div><div class="table-wrap"><table><thead><tr>
+  let html=`<div class="table-card"><div class="vtitle"><div class="vt-sup">Avance de ventas · ${curTienda}</div><div class="vt-name">${cleanName(curVend)}</div><div class="vt-sub">${MES_N[curMes]} ${ANIO_DE_MES[curMes]||""} · Día ${dia} de ${dm}</div></div><div class="table-wrap"><table><thead><tr>
     <th style="text-align:left;min-width:200px">Producto</th><th>Meta</th><th>Avance</th><th>Proyección</th>
     <th>Falta</th><th>Venta Diaria<br>Para Llegar</th><th>Proyección Final</th><th>Estado</th></tr></thead><tbody>`;
   let tMeta=0,tAv=0;
@@ -499,7 +506,7 @@ function renderVendTrend(){
   const el=document.getElementById("vendTrend");
   if(!el) return;
   if(!curTienda||!curVend){ el.innerHTML=""; return; }
-  const allMonths=[...new Set(DATA.filter(r=>r.ti===curTienda&&r.n===curVend).map(r=>r.m))].sort((a,b)=>a-b);
+  const allMonths=[...new Set(DATA.filter(r=>r.ti===curTienda&&r.n===curVend).map(r=>r.m))].sort((a,b)=>mOrd(a)-mOrd(b));
   if(allMonths.length<2){ el.innerHTML=""; return; }
   const ultimos=allMonths.slice(-3);
   const idxActual=ultimos.length-1;
