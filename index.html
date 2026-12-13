@@ -281,22 +281,18 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxlm0VRD8L88rtmDJStmEM1JkcOvO3DbZIQAM8VcVBbRF5nwbS_HpH35QsvNPK-RK9H/exec";
 
-const PWD={
-  "Tienda - Mall Bellavista":"Halcon482",
-  "Tienda - Mall del Sur 1":"Delfin931",
-  "Tienda - Mall del Sur 2":"Tucan704",
-  "Tienda - Mega Plaza 1":"Puma256","Tienda - Mega Plaza 2":"Puma257",
-  "Tienda - Plaza Norte":"Aguila839",
-  "Tienda - Primavera":"Colibri617",
-  "Tienda - Rambla Brasil":"Jaguar375",
-  "Tienda - Santa Anita 1":"Condor942",
-  "Tienda - Santa Anita 2":"Condor943",
-  "Call Center":"Fenix508",
-  
-  "AMPARO":"campo",
-  "GRACIE":"gracie",
-  "COMERCIAL":"jmaza"
-};
+// LAS CONTRASEÑAS YA NO ESTÁN EN ESTA PÁGINA: las valida el Apps Script (modo=login),
+// que devuelve un token. Ese token se manda en cada consulta de datos.
+let TOKEN = "";
+function apiUrl(params){
+  const sep=SCRIPT_URL.includes('?')?'&':'?';
+  return SCRIPT_URL+sep+params+(TOKEN?('&token='+encodeURIComponent(TOKEN)):'');
+}
+async function loginServidor(u,p){
+  // POST con cuerpo de texto: la contraseña no viaja en la URL y no hay preflight CORS.
+  const r=await fetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({modo:"login",u:u,p:p})});
+  return r.json();
+}
 // Opciones de login para el autocompletar: no se listan todas de una,
 // solo aparecen las que coinciden con lo que la persona va escribiendo.
 const LOGIN_OPTIONS=[
@@ -356,13 +352,13 @@ const SHEET_NAME={
 };
 // MMR-Mercados y MM-Multimarca existen en el archivo mensual desde Diciembre 2026
 const MM_CANALES=["MM - Recargas","MM - Multimarca"];
-function mesTieneMM(mes){ return (MES_ORDER[mes]||0)>=MES_ORDER["diciembre"]; }
+function mesTieneMM(mes){ return mesOrd(mes)>=mesOrd("diciembre-2026"); }
 function filtrarPorMes(list, mes){ return list.filter(t=>!MM_CANALES.includes(t) || mesTieneMM(mes)); }
 function sheetNameFor(tienda, mes){
-  if(tienda==="Tienda - Santa Anita 1" && (MES_ORDER[mes]||0) < MES_ORDER["agosto"]){
+  if(tienda==="Tienda - Santa Anita 1" && mesOrd(mes) < mesOrd("agosto-2026")){
     return "santa anita"; // pestaña historica antes de la division en 1 y 2
   }
-  if(tienda==="Tienda - Mega Plaza 1" && (MES_ORDER[mes]||0) < MES_ORDER["octubre"]){ return "mega plaza"; } return SHEET_NAME[tienda]||"";
+  if(tienda==="Tienda - Mega Plaza 1" && mesOrd(mes) < mesOrd("octubre-2026")){ return "mega plaza"; } return SHEET_NAME[tienda]||"";
 }
 const TIENDA_LABEL={
   "Tienda - Mall Bellavista":"Bellavista",
@@ -393,55 +389,62 @@ const GER_GLOBAL=[
 ];
 const GER_GLOBAL_COMERCIAL=[...GER_GLOBAL,"Tienda - San Felipe",...MM_CANALES];
 
-let MESES=[
-  {label:"Mayo 2026", key:"mayo"},
-  {label:"Junio 2026", key:"junio"},
-  {label:"Julio 2026", key:"julio"},
-  {label:"Agosto 2026", key:"agosto"},
-  {label:"Septiembre 2026", key:"septiembre"},
-  {label:"Octubre 2026", key:"octubre"}
-];
+// Cada mes se identifica con "nombre-año" (ej. "enero-2027") para que funcione al cambiar de año.
+// Al Apps Script se le sigue mandando mes=<nombre> y además anio=<año>.
+const MES_NOMBRES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const MES_ORDER={enero:1,febrero:2,marzo:3,abril:4,mayo:5,junio:6,julio:7,agosto:8,septiembre:9,setiembre:9,octubre:10,noviembre:11,diciembre:12};
+function mesNombre(k){ return String(k||"").split("-")[0]; }
+function mesAnio(k){ const a=parseInt(String(k||"").split("-")[1],10); return isNaN(a)?new Date().getFullYear():a; }
+function mesNum(k){ return MES_ORDER[mesNombre(k)]||0; }
+function mesOrd(k){ return mesAnio(k)*12+mesNum(k); }
+function mesKey(num,anio){ return MES_NOMBRES[num-1]+"-"+anio; }
+function mesLabel(k){ const n=mesNombre(k); return n.charAt(0).toUpperCase()+n.slice(1)+" "+mesAnio(k); }
+function mesParam(k){ return "mes="+encodeURIComponent(mesNombre(k))+"&anio="+mesAnio(k); }
+function diasDelMes(k){ return new Date(mesAnio(k), mesNum(k), 0).getDate(); } // respeta años bisiestos
+
+let MESES=["mayo-2026","junio-2026","julio-2026","agosto-2026","septiembre-2026","octubre-2026"].map(k=>({key:k,label:mesLabel(k)}));
 function extractMesFromRows(rows){
   for(let i=0;i<4;i++){ const r=rows[i]||[]; for(let j=0;j<r.length;j++){ if(String(r[j]||'').trim().toUpperCase()==='MES' && rows[i+1]){ const v=String((rows[i+1]||[])[j]||'').trim().toUpperCase(); if(v) return v; } } }
   return '';
 }
+let MESES_PROMISE=null;
 async function cargarMeses(){
-  const sep=SCRIPT_URL.includes('?')?'&':'?';
-      const store="mega plaza 1"; // tienda de referencia para probar cada mes
-  const ordenMeses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-  const yaConocidos = MESES.map(m=>m.key);
-  const ultimoIdx = Math.max(...yaConocidos.map(k=>ordenMeses.indexOf(k)));
-  // solo probar los 2 meses siguientes al último ya confirmado (no los 12 del año)
-  const cand = ordenMeses.slice(ultimoIdx+1, ultimoIdx+3);
-  const found=[...yaConocidos];
+  const store="mega plaza 1"; // tienda de referencia para probar cada mes
+  // Meses ya confirmados en visitas anteriores (para no volver a probarlos cada vez)
+  let guardados=[]; try{ guardados=JSON.parse(localStorage.getItem("blazelMeses")||"[]"); }catch(e){}
+  const found=[...new Set([...MESES.map(m=>m.key), ...guardados.filter(k=>mesNum(k)>0)])];
+  found.sort((a,b)=>mesOrd(a)-mesOrd(b));
+  const ultimo=found[found.length-1];
+  // Probar los meses desde el último conocido hasta el mes actual
+  // (cruza de diciembre a enero sin problema). Tope de 6 para no saturar.
+  const hoy=new Date(); const tope=hoy.getFullYear()*12+(hoy.getMonth()+1);
+  const cand=[];
+  for(let o=mesOrd(ultimo)+1; o<=tope && cand.length<6; o++){ const a=Math.floor((o-1)/12), n=o-a*12; cand.push(mesKey(n,a)); }
   if(cand.length){
     await Promise.all(cand.map(async m=>{
       try{
-        const r=await fetch(`${SCRIPT_URL}${sep}tienda=${encodeURIComponent(store)}&mes=${m}`);
+        const r=await fetch(apiUrl(`tienda=${encodeURIComponent(store)}&${mesParam(m)}`));
         const j=await r.json();
         if(j && !j.error && Array.isArray(j.data) && j.data.length>3){
           const mesResp=extractMesFromRows(j.data);          // el mes REAL que devolvió la hoja
-          const ALT_MES={SETIEMBRE:"SEPTIEMBRE"};const mesEsperado=m.toUpperCase();if(mesResp && (mesResp===mesEsperado || ALT_MES[mesResp]===mesEsperado)) found.push(m); // acepta Setiembre/Septiembre
+          const ALT_MES={SETIEMBRE:"SEPTIEMBRE"};const mesEsperado=mesNombre(m).toUpperCase();if(mesResp && (mesResp===mesEsperado || ALT_MES[mesResp]===mesEsperado)) found.push(m); // acepta Setiembre/Septiembre
         }
       }catch(e){}
     }));
   }
-  if(!found.length) return;
-  found.sort((a,b)=>MES_ORDER[a]-MES_ORDER[b]);
-  const yr=new Date().getFullYear();
-  MESES=found.map(k=>({key:k,label:k.charAt(0).toUpperCase()+k.slice(1)+" "+yr}));
+  found.sort((a,b)=>mesOrd(a)-mesOrd(b));
+  try{ localStorage.setItem("blazelMeses", JSON.stringify(found)); }catch(e){}
+  MESES=found.map(k=>({key:k,label:mesLabel(k)}));
   const latest=found[found.length-1];
-  curMes=latest; gerMes=latest; try{recarMes=latest;}catch(e){}
-  try{renderTabs();}catch(e){} try{renderGerMesTabs();}catch(e){} try{renderRecarMes();}catch(e){}
+  curMes=latest; gerMes=latest; recarMes=latest;
 }
-cargarMeses();
 
 const AUTO_KEY = 'blazel-hub-2026';
 const HUB_TO_PERSONAL = { "COMERCIAL":"jmaza", "AMPARO":"amparo" };
 let curLoginType = "";
-let curTienda="", curMes="junio", cache={};
-let gerenteMode=false, comercialMode=false, gerMes="junio", gerMode="all", gerSel=new Set();
+let curTienda="", curMes=MESES[MESES.length-1].key, cache={};
+let gerenteMode=false, comercialMode=false, gerMes=curMes, gerMode="all", gerSel=new Set();
+let recarMes=curMes;
 
 const TIENDAS_PAUSADAS=true;
 // VENDEDORES MMRECARGA: entran con los 4 últimos dígitos de su DNI. El PIN NO está en esta
@@ -471,17 +474,33 @@ function loginVendedor(t,p,e){
     })
     .catch(function(){ e.textContent="No se pudo conectar. Intenta de nuevo."; e.style.display="block"; });
 }
-function doLogin(){
+let LOGIN_EN_CURSO=false;
+async function doLogin(){
   const t=document.getElementById("tiendaVal").value;
   const p=document.getElementById("passIn").value;
   const e=document.getElementById("loginErr");
   if(t.indexOf("VEND:")===0){ loginVendedor(t,p,e); return; }
-  if(!t||PWD[t]!==p){e.textContent="Usuario o contraseña incorrecta.";e.style.display="block";return;}
+  if(!t||!p){e.textContent="Usuario o contraseña incorrecta.";e.style.display="block";return;}
   // TIENDAS EN PAUSA: el login de cada tienda está desactivado (dic 2026). Para reactivarlo, poner false.
-  if(TIENDAS_PAUSADAS && !["COMERCIAL","AMPARO","GRACIE"].includes(t) && t.indexOf("VEND:")!==0){e.textContent="El acceso de tiendas está desactivado por ahora.";e.style.display="block";return;}
+  // (El Apps Script también debe rechazarlas: ver USUARIOS_ACTIVOS en el código del servidor.)
+  if(TIENDAS_PAUSADAS && !["COMERCIAL","AMPARO","GRACIE"].includes(t)){e.textContent="El acceso de tiendas está desactivado por ahora.";e.style.display="block";return;}
+  if(LOGIN_EN_CURSO) return;
+  LOGIN_EN_CURSO=true;
+  e.textContent="Verificando…"; e.style.display="block";
+  let resp=null;
+  try{ resp=await loginServidor(t,p); }
+  catch(ex){ LOGIN_EN_CURSO=false; e.textContent="No se pudo conectar. Intenta de nuevo."; e.style.display="block"; return; }
+  if(!resp||!resp.ok||!resp.token){ LOGIN_EN_CURSO=false; e.textContent=(resp&&resp.error)||"Usuario o contraseña incorrecta."; e.style.display="block"; return; }
+  TOKEN=resp.token;
+  document.getElementById("passIn").value="";
+  e.textContent="Cargando meses…";
+  // Detectar los meses disponibles ANTES de cargar datos (evita que se cargue un mes viejo)
+  try{ await cargarMeses(); }catch(ex){}
+  LOGIN_EN_CURSO=false;
   e.style.display="none";
   curLoginType=t;
   registrarAcceso(t);
+  try{ renderRecarMes(); }catch(ex){}
 
   if(t==="COMERCIAL"){
     gerenteMode=true; comercialMode=true;
@@ -579,6 +598,7 @@ function toggleHideKpis(){
   }
   function doLogout(){
   curTienda="";gerenteMode=false;comercialMode=false;curLoginType="";gerMode="all";gerSel.clear();
+  TOKEN=""; cache={}; asesorCache={}; COMIS_CACHE=null;
   document.body.classList.remove("hide-kpis");["btnHideKpis","btnHideKpisGer"].forEach(function(id){ var b=document.getElementById(id); if(b) b.innerHTML='<span class="bico" style="background:#6B7077">🙈</span>Ocultar cifras'; });
   ["btnMasivo","btnRecarga","btnMultimarca","btnRecarDash","btnGPS","btnMMVend","btnCartMM","btnGPSAmparo","btnPreEntregas","btnVolverCampo","btnAccesos"].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display="none"; });
   var _gh=document.querySelector("#gerScreen h2"); if(_gh) _gh.textContent="COMERCIAL — Consolidado";
@@ -634,7 +654,7 @@ function registrarAcceso(u){
   const soloAviso = (u==="COMERCIAL");
   const disp=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)?"Celular":"PC";
   const sep=SCRIPT_URL.includes('?')?'&':'?';
-  fetch(soloAviso ? `${SCRIPT_URL}${sep}modo=ultact` : `${SCRIPT_URL}${sep}modo=log&u=${encodeURIComponent(u)}&disp=${disp}`)
+  fetch(soloAviso ? apiUrl(`modo=ultact`) : apiUrl(`modo=log&u=${encodeURIComponent(u)}&disp=${disp}`))
     .then(r=>r.json()).then(j=>{ if(j&&j.ultAct) mostrarAvisoAct(j.ultAct); }).catch(()=>{});
 }
 let accData=null;
@@ -647,7 +667,7 @@ function cargarAccesos(){
   const p=document.getElementById("accPanel");
   p.innerHTML='<div class="acc-sub">Cargando quién ya entró…</div>';
   const sep=SCRIPT_URL.includes('?')?'&':'?';
-  fetch(`${SCRIPT_URL}${sep}modo=accesos&t=${Date.now()}`).then(r=>r.json()).then(j=>{
+  fetch(apiUrl(`modo=accesos&t=${Date.now()}`)).then(r=>r.json()).then(j=>{
     accData=j; if(j.ultAct) mostrarAvisoAct(j.ultAct);
     const us=(j.usuarios||[]).filter(u=>!/gustavo|coord\.?\s*tiendas/i.test(String(u.label||"")+" "+String(u.u||u.key||""))); const ok=us.filter(u=>u.visto); const no=us.filter(u=>!u.visto);
     const card=u=>`<div class="acc-u ${u.visto?'ok':'no'}">${u.visto?'✔':'✖'} ${u.label}<small>${u.ultimo?('Entró: '+accFmt(u.ultimo)):'Nunca ha entrado'}</small></div>`;
@@ -709,7 +729,7 @@ function withTimeout(promise, ms, msg){
 async function fetchTienda(sheet, mes){
   const cacheKey="raw_"+sheet+"_"+mes;
   if(cache[cacheKey]) return parseRows(cache[cacheKey]);
-  const url=`${SCRIPT_URL}?tienda=${encodeURIComponent(sheet)}&mes=${mes}`;
+  const url=apiUrl(`tienda=${encodeURIComponent(sheet)}&${mesParam(mes)}`);
   // AbortController real: si se pasa el tiempo, corta la conexión de verdad
   // (antes solo se "ignoraba" la promesa pero el fetch seguía vivo de fondo,
   // acumulando conexiones y pisando el mensaje "Sumando X de 9..." más tarde)
@@ -836,7 +856,7 @@ async function loadCampo(){
   recarMes=gerMes;
   RECAR_TGT={info:"gerKpis",kpis:"gerKpis",table:"gerTableSection",combine:true};
   try{
-      const j=await aFetchJSON(SCRIPT_URL+(SCRIPT_URL.includes('?')?'&':'?')+'tienda='+encodeURIComponent('RECAR-MM')+'&mes='+gerMes);
+      const j=await aFetchJSON(apiUrl('tienda='+encodeURIComponent('RECAR-MM')+'&'+mesParam(gerMes)));
   const rows=(j&&j.data)||[];
       if(!rows.length) throw new Error('sin datos');
           renderRecar(rows);
@@ -951,10 +971,10 @@ async function loadGerencia(){
     if(!isCurrent()){ console.log("[DIAG] gen="+myGen+" DESCARTADO antes de renderizar (actual="+GER_GEN+")"); return; }
     console.log("[DIAG] gen="+myGen+" construyendo interfaz final...");
 
-    let avDia=0, diasMes=0, mesLabel="";
+    let avDia=0, diasMes=0, mesTxt="";
     for(const r of ok){
       const a=parseInt(r.d.avance), dm=parseInt(r.d.dias);
-      if(!isNaN(a)&&a>0){avDia=a; mesLabel=r.d.mes||mesLabel;}
+      if(!isNaN(a)&&a>0){avDia=a; mesTxt=r.d.mes||mesTxt;}
       if(!isNaN(dm)&&dm>0) diasMes=dm;
       if(avDia&&diasMes) break;
     }
@@ -1003,7 +1023,7 @@ async function loadGerencia(){
     info.innerHTML=
       `<div class="chip">Tiendas: <strong>${ok.length}${results.length>ok.length?(" de "+results.length):""}</strong></div>
        <div class="chip">Avance día: <strong>${avDia||"-"}</strong></div>
-       <div class="chip">Mes: <strong>${mesLabel||gerMes}</strong></div>
+       <div class="chip">Mes: <strong>${mesTxt||mesLabel(gerMes)}</strong></div>
        <div class="chip">Días del mes: <strong>${diasMes||"-"}</strong></div>`;
     const storeStats=ok.map(r=>{const tr=r.d.totalRow||{};const m=parseFloat(tr.meta)||0,a=parseFloat(tr.av)||0;const proy=factor>0?a*factor:a;return {ti:r.t,pct:m>0?proy/m:0};}).sort((x,y)=>y.pct-x.pct);
     const tEnMeta=storeStats.filter(x=>x.pct>=1).length, best=storeStats[0];
@@ -1248,8 +1268,7 @@ function showTrendTab(kind){
 let COMIS_CACHE=null;
 async function fetchComisiones(){
   if(COMIS_CACHE) return COMIS_CACHE;
-  const sep=SCRIPT_URL.includes('?')?'&':'?';
-  const r=await fetch(SCRIPT_URL+sep+'modo=comisiones',{cache:'no-store'});
+  const r=await fetch(apiUrl('modo=comisiones'),{cache:'no-store'});
   const j=await r.json();
   COMIS_CACHE=j.comisiones||{};
   return COMIS_CACHE;
@@ -1265,11 +1284,13 @@ function canonPV(s){
     .toUpperCase();
 }
 function comisionCardsFragment(comis, filtroPv, filtroList, mesSel){
-  if(!mesSel || !Array.isArray(comis[mesSel])) return "";
+  // La hoja de comisiones viene indexada por nombre de mes (ej. "enero"); se acepta también "enero-2027"
+  const lista = mesSel ? (comis[mesSel] || comis[mesNombre(mesSel)]) : null;
+  if(!Array.isArray(lista)) return "";
   const wantSet = (filtroList && filtroList.length) ? new Set(filtroList.map(x=>canonPV(x))) : null;
-  const lbl = mesSel.charAt(0).toUpperCase()+mesSel.slice(1);
+  const lbl = mesLabel(mesSel);
   let cards="";
-  comis[mesSel].forEach(f=>{
+  lista.forEach(f=>{
     const key=canonPV(f.pv);
     if(filtroPv && key!==canonPV(filtroPv)) return;
     if(wantSet && !wantSet.has(key)) return;
@@ -1382,7 +1403,7 @@ function aParse(rows,mes,anio){
     if(!curCat||tipo==null||tipo==='')continue;
     const tu=String(tipo).toUpperCase(); if(tu==='TOTAL'||tu==='TIPO')continue;
     if(typeof ases!=='string'||!ases.trim())continue;
-    recs.push({d:dias,dm:DIAS_MES[mes]||30,c:curCat,t:String(tipo).trim(),ti:aCanonTienda(pdv),n:ases.trim(),av:aToNum(r[4]),ob:aToNum(r[5])});
+    recs.push({d:dias,dm:(mes?new Date(anio||new Date().getFullYear(),mes,0).getDate():30),c:curCat,t:String(tipo).trim(),ti:aCanonTienda(pdv),n:ases.trim(),av:aToNum(r[4]),ob:aToNum(r[5])});
   }
   return recs;
 }
@@ -1392,9 +1413,8 @@ const UNIT_CATS=["Alta Prepago","Portabilidad Prepago","Packs Prepago","Portabil
 let asesorCache={};
 async function getAsesorData(mesKey){
   if(asesorCache[mesKey]) return asesorCache[mesKey];
-  const sep=SCRIPT_URL.includes('?')?'&':'?';
-  const j=await aFetchJSON(SCRIPT_URL+sep+'modo=vendedor&mes='+encodeURIComponent(mesKey));
-  const recs=(j&&j.data)?aParse(j.data,MES_MAP[mesKey]||0,parseInt(j.anio)||2026):[];
+  const j=await aFetchJSON(apiUrl('modo=vendedor&'+mesParam(mesKey)));
+  const recs=(j&&j.data)?aParse(j.data,mesNum(mesKey),parseInt(j.anio)||mesAnio(mesKey)):[];
   asesorCache[mesKey]=recs; return recs;
 }
 let _asesorRows=[];
@@ -1451,7 +1471,6 @@ function renderAsesores(recs){
   document.getElementById("asesoresSection").innerHTML=html;
 }
 
-let recarMes="junio";
 function renderRecarMes(){ document.getElementById("recarMesTabs").innerHTML=MESES.map(m=>`<button class="mes-tab${m.key===recarMes?' active':''}" onclick="selRecarMes('${m.key}')">${m.label}</button>`).join(""); }
 function toggleCampoAmparo(){
   const body=document.getElementById("recarCampoBody");
@@ -1473,14 +1492,14 @@ async function loadRecar(){
   const msg=document.getElementById("recarMsg"),tab=document.getElementById("recarTable"),kp=document.getElementById("recarKpis"),info=document.getElementById("recarInfo");
   msg.innerHTML='<div class="loading"><div class="spinner"></div><br>Cargando RECAR-MM...</div>'; tab.innerHTML="";kp.innerHTML="";info.innerHTML="";
   try{
-    const j=await aFetchJSON(SCRIPT_URL+(SCRIPT_URL.includes('?')?'&':'?')+'tienda='+encodeURIComponent('RECAR-MM')+'&mes='+recarMes);
+    const j=await aFetchJSON(apiUrl('tienda='+encodeURIComponent('RECAR-MM')+'&'+mesParam(recarMes)));
     const rows=(j&&j.data)||[];
     if(!rows.length) throw new Error('sin datos');
     renderRecar(rows); msg.innerHTML="";
   }catch(e){ msg.innerHTML='<div class="load-err">No se pudo cargar RECAR-MM. Verifica que la pesta\u00f1a exista en el archivo.</div>'; }
 }
 function renderRecar(rows){
-  const dm=DIAS_MES[MES_MAP[recarMes]||6]||30;
+  const dm=diasDelMes(recarMes)||30;
   function parsePct(x){ if(x==null||x==='')return null; const str=String(x); const hasPct=str.includes('%'); let n=parseFloat(str.replace(/[^0-9.\-]/g,'')); if(isNaN(n))return null; if(hasPct)return n/100; return n>1.5?n/100:n; }
   const heads=[];
   for(let i=0;i<rows.length;i++){ const r=rows[i]||[];
@@ -1517,7 +1536,7 @@ function renderRecar(rows){
     for(let i=0;i<rows.length&&!dia;i++){ for(const c of (rows[i]||[])){ const m=String(c||'').match(reEs); if(m){dia=parseInt(m[1],10);break;} } } }
   const factor=dia>0?dm/dia:0, diasRest=dia>0&&dm>dia?dm-dia:0;
   const proyG=factor>0?totAv*factor:totAv, pctG=totOb>0?proyG/totOb:0, faltaG=totOb-totAv, vdG=(faltaG>0&&diasRest>0)?faltaG/diasRest:0;
-  const infoStr=`<div class="chip">Avance día: <strong>${dia||'-'}</strong>${dia?(' / '+dm):''}</div><div class="chip">Mes: <strong>${recarMes.toUpperCase()}</strong></div><div class="chip">Registros: <strong>${data.length}</strong></div>`;
+  const infoStr=`<div class="chip">Avance día: <strong>${dia||'-'}</strong>${dia?(' / '+dm):''}</div><div class="chip">Mes: <strong>${mesLabel(recarMes).toUpperCase()}</strong></div><div class="chip">Registros: <strong>${data.length}</strong></div>`;
   const tg=getTag(estadoFromPct(pctG));
   const kpisStr=
     `<div class="kpi"><div class="lbl">Avance total</div><div class="val">${fmt(totAv)}</div></div>`+
