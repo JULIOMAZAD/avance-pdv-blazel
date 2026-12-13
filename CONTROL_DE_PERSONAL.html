@@ -270,7 +270,7 @@
   <div id="loginOverlay">
     <div class="login-card">
       <h2>Control de Personal</h2>
-      <p class="muted">Acceso restringido: Julio y Amparo.</p>
+      <p class="muted">Entra con tu usuario y contraseña del avance (COMERCIAL o AMPARO).</p>
       <label>Usuario</label>
       <input id="loginUser" placeholder="Usuario" autocomplete="username" />
       <div style="height:10px"></div>
@@ -2493,6 +2493,31 @@
     document.getElementById('loginPass').addEventListener('keydown', function(e) {
       if (e.key === 'Enter') doLogin();
     });
+
+    // ==== CIERRE POR INACTIVIDAD (dic 2026) ====
+    // 5 minutos sin tocar la página = se cierra la sesión. Si esta página está
+    // dentro del avance, el avance ya lo controla; esto es para cuando se abre sola.
+    (function () {
+      if (window.top !== window) return;
+      const LIMITE = 5 * 60 * 1000;
+      let ultima = Date.now();
+      function cerrar() {
+        if (!currentUser) { ultima = Date.now(); return; }
+        logout('Se cerró la sesión por 5 minutos sin uso. Vuelve a ingresar.');
+        ultima = Date.now();
+      }
+      function actividad() {
+        if (currentUser && Date.now() - ultima >= LIMITE) { cerrar(); return; }
+        ultima = Date.now();
+      }
+      function revisar() { if (currentUser && Date.now() - ultima >= LIMITE) cerrar(); else if (!currentUser) ultima = Date.now(); }
+      ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel', 'scroll', 'click'].forEach(function (ev) {
+        document.addEventListener(ev, actividad, { capture: true, passive: true });
+      });
+      setInterval(revisar, 15000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) revisar(); });
+      window.addEventListener('focus', revisar);
+    })();
 
     if (checkSession()) {
       enterApp();

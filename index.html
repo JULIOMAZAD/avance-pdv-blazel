@@ -309,7 +309,7 @@ function revisarSesion(j){
   setTimeout(()=>{ SESION_AVISADA=false; }, 3000);
 }
 function setToken(t){
-  TOKEN=t||"";
+  TOKEN=t||""; ULTIMA_ACTIVIDAD=Date.now();
   try{ if(TOKEN) sessionStorage.setItem("blazelToken",TOKEN); else sessionStorage.removeItem("blazelToken"); }catch(e){}
 }
 // Opciones de login para el autocompletar: no se listan todas de una,
@@ -638,6 +638,52 @@ function showScreen(id){
     document.getElementById(s).classList.toggle("active", s===id);
   });
 }
+
+// ===== CIERRE POR INACTIVIDAD (dic 2026) =====
+// Si nadie toca la página (mouse, teclado, toque, scroll) durante 5 minutos,
+// se cierra la sesión y hay que volver a poner la contraseña. Vale para todos.
+// También cuenta lo que se hace dentro de las pantallas internas (marcos).
+const MIN_INACTIVIDAD = 5;
+var ULTIMA_ACTIVIDAD = Date.now();
+const EVENTOS_ACTIVIDAD = ["mousemove","mousedown","keydown","touchstart","wheel","scroll","click"];
+function marcarActividad(){
+  // si ya pasaron los 5 minutos, mover el mouse al volver NO reabre la sesión: se cierra
+  if(TOKEN && Date.now() - ULTIMA_ACTIVIDAD >= MIN_INACTIVIDAD*60*1000){ cerrarPorInactividad(); return; }
+  ULTIMA_ACTIVIDAD = Date.now();
+}
+function escucharActividad(doc){
+  if(!doc || doc.__blazelIdle) return;
+  doc.__blazelIdle = true;
+  EVENTOS_ACTIVIDAD.forEach(ev=>doc.addEventListener(ev, marcarActividad, {capture:true, passive:true}));
+  // marcos dentro del marco (si los hay)
+  try{ doc.querySelectorAll("iframe").forEach(conectarMarco); }catch(e){}
+}
+function conectarMarco(fr){
+  if(!fr || fr.__blazelIdle) return;
+  fr.__blazelIdle = true;
+  const enganchar = ()=>{ try{ escucharActividad(fr.contentDocument); }catch(e){} };
+  fr.addEventListener("load", enganchar);
+  enganchar();
+}
+function revisarInactividad(){
+  if(!TOKEN) { ULTIMA_ACTIVIDAD = Date.now(); return; }
+  if(Date.now() - ULTIMA_ACTIVIDAD < MIN_INACTIVIDAD*60*1000) return;
+  cerrarPorInactividad();
+}
+function cerrarPorInactividad(){
+  ["embedFrame","vFrame"].forEach(id=>{ const f=document.getElementById(id); if(f){ f.src="about:blank"; f.removeAttribute("data-src"); } });
+  if(curLoginType.indexOf("VEND:")===0){ const _bv=document.querySelector("#embedScreen .btn-out"); if(_bv) _bv.textContent="← Volver"; }
+  doLogout();
+  const el=document.getElementById("loginErr");
+  if(el){ el.textContent="Se cerró la sesión por "+MIN_INACTIVIDAD+" minutos sin uso. Vuelve a ingresar."; el.style.display="block"; }
+  ULTIMA_ACTIVIDAD = Date.now();
+}
+escucharActividad(document);
+["embedFrame","vFrame"].forEach(id=>conectarMarco(document.getElementById(id)));
+setInterval(revisarInactividad, 15000);
+// si la compu estuvo suspendida o la pestaña oculta, se revisa apenas vuelve
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) revisarInactividad(); });
+window.addEventListener("focus", revisarInactividad);
 
 function abrirVendedor(){
   var f=document.getElementById('vFrame');
