@@ -293,6 +293,13 @@ async function loginServidor(u,p){
   const r=await fetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({modo:"login",u:u,p:p})});
   return r.json();
 }
+// El pase se guarda también en sessionStorage para que las páginas internas
+// (vendedor.html, vendedor_campo.html, DASHBOARD_BLAZEL_LIVE.html) lo usen.
+// sessionStorage se borra al cerrar la pestaña.
+function setToken(t){
+  TOKEN=t||"";
+  try{ if(TOKEN) sessionStorage.setItem("blazelToken",TOKEN); else sessionStorage.removeItem("blazelToken"); }catch(e){}
+}
 // Opciones de login para el autocompletar: no se listan todas de una,
 // solo aparecen las que coinciden con lo que la persona va escribiendo.
 const LOGIN_OPTIONS=[
@@ -463,10 +470,12 @@ function loginVendedor(t,p,e){
   var vn=t.slice(5), gps=VEND_GPS[vn];
   if(!gps||!/^\d{4}$/.test(p)){ e.textContent="Escribe los 4 últimos dígitos de tu DNI."; e.style.display="block"; return; }
   e.textContent="Verificando…"; e.style.display="block";
-  fetch(URL_GPS_PIN+"?modo=pin_vendedor&nombre="+encodeURIComponent(gps)+"&pin="+encodeURIComponent(p)+"&_="+Date.now())
+  // El Apps Script principal verifica el PIN con el registro GPS y devuelve un pase de vendedor.
+  fetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({modo:"login_vendedor",vn:vn,nombre:gps,pin:p})})
     .then(function(r){return r.json();})
     .then(function(d){
-      if(!d||!d.ok){ e.textContent=(d&&d.error)||"PIN incorrecto."; e.style.display="block"; return; }
+      if(!d||!d.ok||!d.token){ e.textContent=(d&&d.error)||"PIN incorrecto."; e.style.display="block"; return; }
+      setToken(d.token);
       e.style.display="none"; document.getElementById("passIn").value="";
       curLoginType=t; registrarAcceso(t); gerenteMode=false;
       var _bv=document.querySelector("#embedScreen .btn-out"); if(_bv) _bv.textContent="⏻ Cerrar sesión";
@@ -491,7 +500,7 @@ async function doLogin(){
   try{ resp=await loginServidor(t,p); }
   catch(ex){ LOGIN_EN_CURSO=false; e.textContent="No se pudo conectar. Intenta de nuevo."; e.style.display="block"; return; }
   if(!resp||!resp.ok||!resp.token){ LOGIN_EN_CURSO=false; e.textContent=(resp&&resp.error)||"Usuario o contraseña incorrecta."; e.style.display="block"; return; }
-  TOKEN=resp.token;
+  setToken(resp.token);
   document.getElementById("passIn").value="";
   e.textContent="Cargando meses…";
   // Detectar los meses disponibles ANTES de cargar datos (evita que se cargue un mes viejo)
@@ -598,7 +607,7 @@ function toggleHideKpis(){
   }
   function doLogout(){
   curTienda="";gerenteMode=false;comercialMode=false;curLoginType="";gerMode="all";gerSel.clear();
-  TOKEN=""; cache={}; asesorCache={}; COMIS_CACHE=null;
+  setToken(""); cache={}; asesorCache={}; COMIS_CACHE=null;
   document.body.classList.remove("hide-kpis");["btnHideKpis","btnHideKpisGer"].forEach(function(id){ var b=document.getElementById(id); if(b) b.innerHTML='<span class="bico" style="background:#6B7077">🙈</span>Ocultar cifras'; });
   ["btnMasivo","btnRecarga","btnMultimarca","btnRecarDash","btnGPS","btnMMVend","btnCartMM","btnGPSAmparo","btnPreEntregas","btnVolverCampo","btnAccesos"].forEach(function(id){ var b=document.getElementById(id); if(b) b.style.display="none"; });
   var _gh=document.querySelector("#gerScreen h2"); if(_gh) _gh.textContent="COMERCIAL — Consolidado";

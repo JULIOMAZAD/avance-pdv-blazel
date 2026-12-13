@@ -2,6 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<script>
+// Pase de sesión (dic 2026): se agrega solo a las consultas al Apps Script principal.
+// El pase lo guarda index.html al iniciar sesión; sin él, el servidor no entrega datos.
+(function(){var B="https://script.google.com/macros/s/AKfycbxlm0VRD8L88rtmDJStmEM1JkcOvO3DbZIQAM8VcVBbRF5nwbS_HpH35QsvNPK-RK9H/exec";var f=window.fetch;window.fetch=function(u,o){try{var t=sessionStorage.getItem("blazelToken");if(t&&typeof u==="string"&&u.indexOf(B)===0&&u.indexOf("token=")<0){u+=(u.indexOf("?")>=0?"&":"?")+"token="+encodeURIComponent(t);}}catch(e){}return f.call(this,u,o);};})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BLAZEL · Centro de Mando Comercial</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
