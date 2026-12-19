@@ -633,6 +633,36 @@ let MMC=null, MM_LOADING=false, MM_MES=null;
 const MM_MODE=new URLSearchParams(location.search).get('mm')==='1';
 let MM_FILTRO='rojo', MM_VEND='__ALL__', MM_Q=''; let MM_DIST='';
 function mmNd(x){ const s=String(x==null?'':x).replace(/\D/g,''); return s?String(parseInt(s,10)):''; }
+// ===== Motivos de baja (dic 2026): solo AMPARO y GRACIE los registran; los demás solo los ven =====
+// Se guardan en el Apps Script (hoja MOTIVOS_BAJA), por cliente (DNI) y por mes. El servidor vuelve a validar quién guarda.
+const MOT_OPC=['MMBLOQUEADO','MMBAJA','CAMBIO DNI','IMPULSADOR','CERRO','VIAJE','OTRO DISTRIBUIDOR','OPERADOR LE DA PREMIO','LE PAGAN'];
+const MOT_EDITORES=['AMPARO','GRACIE'];
+let MM_MOT={}, MM_MOT_OK=false, MM_MOT_FILTRO='';
+function mmUsuario(){ try{ const t=sessionStorage.getItem('blazelToken')||''; let p=t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4)p+='=';
+  return String(JSON.parse(decodeURIComponent(escape(atob(p)))).u||'').toUpperCase(); }catch(e){ return ''; } }
+const MM_PUEDE_MOT=MOT_EDITORES.includes(mmUsuario());
+function cargarMotivos(){
+  const sep=SCRIPT_URL.includes('?')?'&':'?';
+  fetch(SCRIPT_URL+sep+'modo=motivos_baja&t='+Date.now(),{cache:'no-store'}).then(r=>r.json())
+    .then(j=>{ if(j&&j.ok&&j.motivos){ MM_MOT=j.motivos; MM_MOT_OK=true; renderMM(); } else console.log('Motivos de baja no disponibles:',j&&j.error); })
+    .catch(e=>console.log('Motivos de baja no disponibles:',e));
+}
+function mmMotCelda(f,k){ const key=f.dn+'|'+k, o=MM_MOT[key], m=o?o.m:'';
+  const tip=o?`Registrado por ${o.u}${o.f?' · '+o.f:''}`:'';
+  if(MM_PUEDE_MOT) return `<select data-mk="${key}" onchange="mmMotGuardar(this)" title="${tip}" style="padding:5px 6px;border-radius:8px;border:1.5px solid ${m?'#cc0000':'#d6d9de'};background:${m?'#fdecec':'#fff'};color:${m?'#a00':'#666'};font-weight:${m?'700':'400'};font-size:11.5px;max-width:170px;cursor:pointer">
+    <option value="">— Elegir —</option>${MOT_OPC.map(x=>`<option${x===m?' selected':''}>${x}</option>`).join('')}</select>`;
+  return m?`<span title="${tip}" style="display:inline-block;padding:3px 8px;border-radius:12px;background:#fdecec;color:#a00;font-weight:700;font-size:11px;white-space:nowrap">${m}</span>`:'<span style="color:#bbb">—</span>';
+}
+function mmMotGuardar(sel){
+  const key=sel.getAttribute('data-mk'), [dn,mes]=key.split('|'), mot=sel.value, antes=MM_MOT[key];
+  if(mot) MM_MOT[key]={m:mot,u:mmUsuario(),f:'guardando…'}; else delete MM_MOT[key];
+  sel.disabled=true; sel.style.opacity='.6';
+  fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({modo:'motivo_baja',token:sessionStorage.getItem('blazelToken')||'',dn,mes,motivo:mot})})
+    .then(r=>r.json()).then(j=>{ if(!j||!j.ok) throw new Error((j&&j.error)||'No se pudo guardar');
+      if(mot) MM_MOT[key]={m:mot,u:mmUsuario(),f:'recién'}; renderMM(); })
+    .catch(e=>{ if(antes) MM_MOT[key]=antes; else delete MM_MOT[key]; alert('❌ No se guardó el motivo: '+e.message); renderMM(); });
+}
+function mmMotFiltro(m){ MM_MOT_FILTRO=(MM_MOT_FILTRO===m?'':m); renderMM(); }
 function cargarMM(){
   if(MMC||MM_LOADING)return; MM_LOADING=true; renderMM();
   const go=()=>fetch(encodeURI(EXCEL_MM)+'?t='+Date.now(),{cache:'no-store'})
@@ -823,6 +853,11 @@ function renderMM(){
   const qq=MM_Q.trim(), qd=mmNd(qq), qn=mmNorm(qq);
   if(qq){ lista=rows.filter(f=>(qd&&qd.length>=4&&(f.dn.indexOf(qd)>=0||f.reps.some(x=>x.indexOf(qd)>=0)))||(!/^\d+$/.test(qq)&&qn.length>=2&&(mmNorm(f.nom).indexOf(qn)>=0||mmNorm(f.dir).indexOf(qn)>=0))).sort((x,y)=>(T(x)-TA(x))-(T(y)-TA(y))); }
   if(MM_MODE&&MM_DIST) lista=lista.filter(f=>mmDistN(f.dist)===MM_DIST);
+  // Resumen y filtro por motivo de baja (del mes elegido, sobre los clientes a la vista)
+  const motDe=f=>{ const o=MM_MOT[f.dn+'|'+k]; return o?o.m:''; };
+  const motCnt={}; rowsD.forEach(f=>{ const m=motDe(f); if(m) motCnt[m]=(motCnt[m]||0)+1; });
+  if(MM_MOT_FILTRO&&!motCnt[MM_MOT_FILTRO]&&MM_MOT_FILTRO!=='__SIN__') MM_MOT_FILTRO='';
+  if(MM_MOT_FILTRO) lista=lista.filter(f=>MM_MOT_FILTRO==='__SIN__'?!motDe(f):motDe(f)===MM_MOT_FILTRO);
   const nA=mmMesNom(k), nB=mmMesNom(kp), sA=nA.slice(0,3).toUpperCase(), sB=nB.slice(0,3).toUpperCase();
   h+=`<div class="mes-tabs">${MMC.meses.map(m=>`<button class="mes-tab${m===k?' active':''}" onclick="mmSetMes(${m})">${mmMesNom(m)}</button>`).join('')}</div>
     <div style="background:linear-gradient(135deg,#13A05F,#0b6b3f);color:#fff;border-radius:14px;padding:14px 18px;margin:0 0 .75rem">
@@ -840,13 +875,19 @@ function renderMM(){
       ${chip(MM_FILTRO==='rojo',`🔴 Bajando (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='todos',`Todos (${rowsD.length})`,"mmSetFiltro('todos')",'#555')}
       ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`Bajando = activan menos que en ${nB} a los mismos días, de la mayor caída a la menor.`}</span></div>`;
   h+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:.6rem"><input id="mmQ" value="${qq.replace(/"/g,'&quot;')}" oninput="mmBuscar(this.value)" placeholder="🔎 Buscar cliente por DNI / documento o nombre…" style="flex:1;max-width:460px;padding:9px 14px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px;outline:none">${qq?`<button onclick="mmBuscar('')" style="padding:8px 12px;border-radius:10px;border:1.5px solid #ddd;background:#fff;font-weight:700;cursor:pointer">✕ Limpiar</button><span style="font-size:12px;color:#666">${lista.length} resultado${lista.length===1?'':'s'} en ${todos?'todo el equipo':'esta cartera'}</span>`:''}</div>`;
+  if(MM_MOT_OK&&(Object.keys(motCnt).length||MM_PUEDE_MOT)){ const mc=Object.entries(motCnt).sort((a,b)=>b[1]-a[1]), tot=mc.reduce((t,x)=>t+x[1],0);
+    const mchip=(on,txt,fn)=>`<button onclick="${fn}" style="padding:4px 10px;border-radius:14px;border:1.5px solid ${on?'#cc0000':'#f0c9c9'};background:${on?'#cc0000':'#fff'};color:${on?'#fff':'#a00'};font-weight:700;font-size:11px;cursor:pointer">${txt}</button>`;
+    h+=`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem"><span style="font-size:12px;font-weight:800;color:#1a1a2e">📝 Motivos de baja · ${nA}:</span>
+      ${mc.map(([m,n])=>mchip(MM_MOT_FILTRO===m,`${m} (${n})`,`mmMotFiltro('${m}')`)).join('')}
+      ${mchip(MM_MOT_FILTRO==='__SIN__',`Sin motivo`,"mmMotFiltro('__SIN__')")}
+      <span style="font-size:11.5px;color:#888">${tot?`${tot} cliente${tot===1?'':'s'} con motivo`:'Aún no hay motivos registrados'}${MM_PUEDE_MOT?' · elige el motivo en la última columna (se guarda solo)':''}</span></div>`; }
   if(qq&&MM_MODE&&/^\d+$/.test(qq)&&!lista.length) h+=mmBuscarFuera(qq);
-  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; return; }
+  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':MM_MOT_FILTRO?'Ningún cliente con ese filtro de motivo.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; return; }
   h+=`<div class="table-card"><div class="table-wrap"><table><thead><tr>
-      <th>Cliente</th>${todos?'<th>Vendedor</th>':''}<th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th></tr></thead><tbody>`;
+      <th>Cliente</th>${todos?'<th>Vendedor</th>':''}<th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th>${MM_MOT_OK?'<th>Motivo de baja</th>':''}</tr></thead><tbody>`;
   lista.forEach(f=>{ const ta=TA(f), tc=T(f);
     h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}<div style="font-size:10.5px;color:#999;font-weight:400">DNI ${f.dn}${f.reps.length?` · <span style="color:#0b6b3f;font-weight:700">🔁 reemplazo: ${f.reps.join(', ')}</span>`:''}</div></td>${todos?`<td style="font-size:12px">${f.quien}</td>`:''}<td>${cap(f.dist)}</td>
-      <td>${fmt(f.pa)} → <b>${fmt(f.pc)}</b></td><td>${fmt(f.sa)} → <b>${fmt(f.sc)}</b></td><td>${fmt(ta)}</td><td><b>${fmt(tc)}</b></td><td>${mmDif(tc,ta)}</td></tr>`; });
+      <td>${fmt(f.pa)} → <b>${fmt(f.pc)}</b></td><td>${fmt(f.sa)} → <b>${fmt(f.sc)}</b></td><td>${fmt(ta)}</td><td><b>${fmt(tc)}</b></td><td>${mmDif(tc,ta)}</td>${MM_MOT_OK?`<td>${mmMotCelda(f,k)}</td>`:''}</tr>`; });
   h+=`</tbody></table></div></div>`;
   el.innerHTML=h;
 }
@@ -854,7 +895,7 @@ function renderMM(){
 if(MM_MODE){ document.documentElement.classList.add('mmmode'); document.body.classList.add('sec-mm');
   const h2=document.querySelector('.head h2'); if(h2) h2.textContent='Cartera Multimarca — Equipo MMRECARGA'; }
 
-renderMes(); fillTiendas(); loadLive(); cargarRecarga(); cargarMM(); renderRankingMesTabs(); fillRankingTiendas();
+renderMes(); fillTiendas(); loadLive(); cargarRecarga(); cargarMM(); cargarMotivos(); renderRankingMesTabs(); fillRankingTiendas();
 </script>
 </body>
 </html>
