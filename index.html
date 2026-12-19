@@ -1097,8 +1097,11 @@ async function loadGerencia(){
     const storeStats=ok.map(r=>{const tr=r.d.totalRow||{};const m=parseFloat(tr.meta)||0,a=parseFloat(tr.av)||0;const proy=factor>0?a*factor:a;return {ti:r.t,pct:m>0?proy/m:0};}).sort((x,y)=>y.pct-x.pct);
     const tEnMeta=storeStats.filter(x=>x.pct>=1).length, best=storeStats[0];
     const jefInd=`<div class="kpi ${tEnMeta/ok.length>=0.5?'green':(tEnMeta>0?'amber':'red')}"><div class="lbl">Tiendas en meta</div><div class="val">${tEnMeta} / ${ok.length}</div><div class="sub">proyectadas</div></div>`+
-      (best?`<div class="kpi green"><div class="lbl">Mejor tienda</div><div class="val" style="font-size:16px;margin-top:6px">${TIENDA_LABEL[best.ti]||best.ti}</div><div class="sub">${fmtPct(best.pct)} proyección</div></div>`:"");
-    const comisFrag = await comisFragPromise;
+      (best&&ok.length>1?`<div class="kpi green"><div class="lbl">Mejor tienda</div><div class="val" style="font-size:16px;margin-top:6px">${TIENDA_LABEL[best.ti]||best.ti}</div><div class="sub">${fmtPct(best.pct)} proyección</div></div>`:"");
+    // Si solo están marcadas MMR-Mercados / MM-Multimarca, la pestaña COMISIONES no trae monto para ellas:
+    // en su lugar van las comisiones estimadas de Gracie y Amparo.
+    const soloMM = gerMode!=="all" && sel.length>0 && sel.every(t=>MM_CANALES.includes(t));
+    const comisFrag = soloMM ? "" : await comisFragPromise;
     document.getElementById("gerKpis").innerHTML= gaugesRow(struct,totalRow) + '<div class="kpis">' +
       kpiCard("Cuota total (S/)", fmt(totMeta), "Suma del TOTAL de cada tienda") +
       kpiCard("Avance total (S/)", fmt(totAv), fmtPct(avancePct)+" de la cuota") +
@@ -1430,10 +1433,11 @@ async function renderComisionTienda(){
   if(!el) return;
   try{
     const comis=await fetchComisiones();
-    const cards=comisionCardsFragment(comis, curTienda, null, curMes);
+    // MMR-Mercados / MM-Multimarca no tienen monto en la pestaña COMISIONES: ahí van las comisiones estimadas
+    const cards=MM_CANALES.includes(curTienda)?"":comisionCardsFragment(comis, curTienda, null, curMes);
     el.innerHTML="";
     if(kpisEl && cards) kpisEl.insertAdjacentHTML("beforeend", cards);
-    else el.innerHTML = comisionCardsHtml(comis, curTienda, null, curMes);
+    else if(!MM_CANALES.includes(curTienda)) el.innerHTML = comisionCardsHtml(comis, curTienda, null, curMes);
     if(kpisEl && MM_CANALES.includes(curTienda)){ const d=storeInfoData||{}, a=parseInt(d.avance,10), dm=parseInt(d.dias,10);
       rmmTarjetasEquipo(kpisEl, curMes, curTienda==="MM - Recargas"&&a>0&&dm>a?dm/a:0, rmmQuienes()); }
   }catch(e){ el.innerHTML=""; }
