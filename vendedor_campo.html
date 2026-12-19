@@ -132,6 +132,7 @@ body:not(.sec-mm) #mmCartera{display:none}
     <div id="rankingTable"></div>
   </div>
 </div>
+<script src="comisiones_rmm.js"></script>
 <script>
 const EMBEDDED = [];
 let DATA = EMBEDDED.slice();
@@ -236,23 +237,29 @@ function topInProductV(recs,cat){
   if(!rows.length) return null;
   return rows.slice().sort((a,b)=>(b.av/b.ob)-(a.av/a.ob))[0];
 }
+// ===== Comisión estimada del vendedor RMM (cálculo en comisiones_rmm.js, según la circular de asesores) =====
+function esCanalRMM(){ return /RECARGA|RMM/i.test(curTienda||''); }
+function vcComision(){
+  const el=document.getElementById('vcComis'); if(!el) return;
+  if(!window.RMM||!RMM.datos||!MMC||!MMC.cartera){ return; } // se vuelve a llamar cuando termina de cargar la cartera
+  const rows=rowsFor(curMes,curTienda,curVend); if(!rows.length) return;
+  const k=(ANIO_DE_MES[curMes]||new Date().getFullYear())*100+curMes;
+  const equipo=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===curTienda).map(r=>r.n))];
+  const deVend={}; MMC.cartera.forEach(f=>{ if(mmEsDe(f.vend,curVend)){ deVend[f.dn]=1; f.reps.forEach(x=>deVend[x]=1); } });
+  const fMkt=rows[0].d>0?rows[0].dm/rows[0].d:1;
+  const r=RMM.asesor(curVend,k,{equipo,esMio:dn=>!!deVend[dn],fMkt});
+  el.outerHTML=RMM.tarjeta('Comisión estimada',r);
+}
 async function renderStoreLevelKpis(){
   const kpisEl=document.getElementById("kpis");
   if(!kpisEl || !curTienda) return;
   const recs=DATA.filter(r=>r.m===curMes&&r.ti===curTienda);
   if(!recs.length) return;
-  const ranking=computeVendorRanking(recs);
-  const top=ranking[0];
-  let html="";
-  if(top){
-    html+=`<div class="kpi green"><div class="lbl">Mejor vendedor</div><div class="val" style="font-size:15px;line-height:1.2;margin-top:6px">${top.n}</div><div class="sub">${fmtPct(top.rankScore)} cumplimiento</div></div>`;
+  // (dic 2026) "Mejor vendedor" y "Líder en HFC" retirados; en su lugar, la comisión estimada del vendedor (equipo RMM)
+  if(esCanalRMM()&&curVend){
+    kpisEl.insertAdjacentHTML("beforeend", `<div class="kpi" id="vcComis"><div class="lbl">💰 Comisión estimada</div><div class="sub" style="margin-top:8px">Calculando…</div></div>`);
+    vcComision();
   }
-  const hfcTop=topInProductV(recs,"HFC");
-  if(hfcTop){
-    const hfcPct=hfcTop.ob>0?hfcTop.av/hfcTop.ob:0;
-    html+=`<div class="kpi ${clsByPct(hfcPct)}"><div class="lbl">Líder en HFC</div><div class="val" style="font-size:15px;line-height:1.2;margin-top:6px">${hfcTop.n}</div><div class="sub">${fmt(hfcTop.av)} / ${fmt(hfcTop.ob)} · ${fmtPct(hfcPct)}</div></div>`;
-  }
-  if(html) kpisEl.insertAdjacentHTML("beforeend", html);
   try{
     const comis=await fetchComisiones();
     const mesKey=Object.keys(MES_MAP).find(k=>MES_MAP[k]===curMes);
@@ -608,7 +615,7 @@ function cargarRecarga(){
   s.onload=()=>{ fetch(encodeURI(EXCEL_RECARGA)+'?t='+Date.now(),{cache:'no-store'})
     .then(r=>{ if(!r.ok)throw new Error('HTTP '+r.status); return r.arrayBuffer(); })
     .then(buf=>{ const wb=XLSX.read(new Uint8Array(buf),{type:'array',sheets:['VENTAS']}); const ws=wb.Sheets['VENTAS']; if(!ws)return;
-      RECARGA=parseRecarga(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null})); if(RECARGA)render(); })
+      RECARGA=parseRecarga(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null})); if(RECARGA){ if(window.RMM) RMM.usar(null,RECARGA); render(); } })
     .catch(e=>{ console.log('Recarga no disponible:',e); }); };
   document.head.appendChild(s);
 }
@@ -704,7 +711,8 @@ function cargarMM(){
           planes.push({k:r[cF].getFullYear()*100+r[cF].getMonth()+1,d:r[cF].getDate(),as:String(r[cA]),cf:mm?parseFloat(mm[0]):0}); } }
       const planesMeses=new Set(planes.map(p=>p.k));
       MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev,lect,enCart,repDe:{},aggM:{},cfbM:{}}; mmAplicarReps(); MM_MES=meses.length?meses[meses.length-1]:null;
-      MM_LOADING=false; renderMM(); })
+      try{ if(window.RMM) RMM.usar(RMM.desdeLibro(wb)); }catch(e){ console.log('Comisiones RMM no disponibles:',e); }
+      MM_LOADING=false; renderMM(); vcComision(); })
     .catch(e=>{ console.log('Multimarca no disponible:',e); MM_LOADING=false; MMC={error:String(e)}; renderMM(); });
   if(window.XLSX) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s); }
 }

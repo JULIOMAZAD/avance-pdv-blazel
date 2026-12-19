@@ -267,6 +267,7 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
       </div>
     </div>
     <div class="bienvenida-banner">BIENVENIDA GRACIE</div>
+    <div id="gracieComis" class="kpis" style="margin-top:1rem"></div>
   </div>
 </div>
 
@@ -278,6 +279,7 @@ td:first-child{text-align:left;padding-left:16px;font-weight:500;color:#1a1a2e}
   <iframe id="embedFrame" style="width:100%;height:calc(100vh - 53px);border:none;display:block;background:#0a0b0d"></iframe>
 </div>
 
+<script src="comisiones_rmm.js"></script>
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxlm0VRD8L88rtmDJStmEM1JkcOvO3DbZIQAM8VcVBbRF5nwbS_HpH35QsvNPK-RK9H/exec";
 
@@ -567,6 +569,7 @@ async function doLogin(){
   if(t==="GRACIE"){
     gerenteMode=false;
     showScreen("gracieScreen");
+    { const h=new Date(); rmmTarjetasEquipo(document.getElementById("gracieComis"), mesKey(h.getMonth()+1,h.getFullYear()), 0, ['sup']); }
     return;
   }
   gerenteMode=false;
@@ -1102,6 +1105,8 @@ async function loadGerencia(){
       kpiCard("Falta (S/)", fmt(totFalta>0?totFalta:0), totFalta>0?("≈ "+fmt(totVd)+" / día"):"Cuota cubierta ✅", totFalta>0?"red":"green") +
       kpiCard("Estado", "", estadoFromPct(totPct), clsByPct(totPct), getTag(estadoFromPct(totPct))) +
       jefInd + comisFrag + '</div>';
+    if(gerMode!=="all" && sel.some(t=>MM_CANALES.includes(t))){ const mr=ok.find(r=>r.t==="MM - Recargas"), a=mr?parseInt(mr.d.avance,10):0, dm=mr?parseInt(mr.d.dias,10):0;
+      rmmTarjetasEquipo(document.querySelector('#gerKpis .kpis'), gerMes, a>0&&dm>a?dm/a:0, rmmQuienes()); }
 
     if(failed.length){
       document.getElementById("gerLoadMsg").innerHTML =
@@ -1386,6 +1391,27 @@ async function comisionKpiFragmentGerencia(sel){
     }
   }catch(e){ return ""; }
 }
+// ===== Comisiones estimadas del equipo RMM: Gracie (supervisora) y Amparo (coordinadora) — cálculo en comisiones_rmm.js =====
+function usuarioActual(){ try{ let p=String(TOKEN||'').split('.')[0].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4)p+='='; return String(JSON.parse(decodeURIComponent(escape(atob(p)))).u||'').toUpperCase(); }catch(e){ return ''; } }
+function rmmQuienes(){ return usuarioActual()==='GRACIE'?['sup']:['sup','coo']; }
+async function rmmTarjetasEquipo(kpisEl, mesK, fMkt, quienes){
+  if(!kpisEl||!window.RMM) return;
+  kpisEl.querySelectorAll('.rmm-eq').forEach(e=>e.parentNode.removeChild(e));
+  const T={sup:'Comisión est. Gracie (Supervisora)', coo:'Comisión est. Amparo (Coordinadora)'};
+  quienes.forEach(q=>kpisEl.insertAdjacentHTML('beforeend',`<div class="kpi rmm-eq" data-q="${q}"><div class="lbl">💰 ${T[q]}</div><div class="sub" style="margin-top:8px">Calculando…</div></div>`));
+  const poner=(q,html)=>{ const e=kpisEl.querySelector('.rmm-eq[data-q="'+q+'"]'); if(e) e.outerHTML=html.replace('class="kpi ','class="kpi rmm-eq '); };
+  try{
+    await RMM.cargar();
+    const k=mesAnio(mesK)*100+mesNum(mesK), o={fMkt:fMkt>0?fMkt:0};
+    if(quienes.includes('sup')) poner('sup', RMM.tarjeta(T.sup, RMM.supervisor(k,o)));
+    if(quienes.includes('coo')){
+      let tpc=null;
+      try{ const d=await fetchTienda(sheetNameFor("Tienda - San Felipe",mesK),mesK); const tr=d.totalRow||{}, m=parseFloat(tr.meta)||0, a=parseFloat(tr.av)||0, av=parseInt(d.avance,10), dm=parseInt(d.dias,10);
+        if(m>0) tpc={pct:a*(av>0&&dm>av?dm/av:1)/m}; }catch(e){}
+      poner('coo', RMM.tarjeta(T.coo, RMM.coordinador(k,Object.assign({},o,{tpc}))));
+    }
+  }catch(e){ console.log('Comisiones RMM no disponibles:',e); kpisEl.querySelectorAll('.rmm-eq .sub').forEach(s=>s.textContent='No se pudo calcular'); }
+}
 async function renderComisionTienda(){
   const el=document.getElementById("storeComision");
   const kpisEl=document.querySelector("#storeKpis .kpis");
@@ -1396,6 +1422,8 @@ async function renderComisionTienda(){
     el.innerHTML="";
     if(kpisEl && cards) kpisEl.insertAdjacentHTML("beforeend", cards);
     else el.innerHTML = comisionCardsHtml(comis, curTienda, null, curMes);
+    if(kpisEl && MM_CANALES.includes(curTienda)){ const d=storeInfoData||{}, a=parseInt(d.avance,10), dm=parseInt(d.dias,10);
+      rmmTarjetasEquipo(kpisEl, curMes, curTienda==="MM - Recargas"&&a>0&&dm>a?dm/a:0, rmmQuienes()); }
   }catch(e){ el.innerHTML=""; }
 }
 
