@@ -23,7 +23,7 @@ const RMM_CFG={
   aplicarRecarga:false,           // ±10% por cuota de recarga (asesor, supervisor y coordinador)
   aplicarMinimosSup:false,        // supervisor: mínimo 40 postpago y 5 HFC
   coordTasaFija:0.05,             // coordinador: % fijo sobre CF de mercados (desde 90% de la cuota); null = tramos 3/5/8%
-  movAsesor:300, movSup:350,      // bono de movilidad (fijo, aparte de la comisión)
+  // La movilidad (asesor 300 / supervisora 350) es fija y NO se suma a la comisión estimada.
   minFacturacion:700,             // asesor: mínimo de CF (mercados + postpago multimarca) para comisionar
   cuotaRecargaAsesor:13000,       // por asesor; supervisor y coordinador = 13,000 × N° asesores
   supMinPostpago:40, supMinHfc:5, // supervisor: objetivos mínimos del equipo

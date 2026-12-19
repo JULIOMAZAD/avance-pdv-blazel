@@ -256,7 +256,8 @@ async function renderStoreLevelKpis(){
   const recs=DATA.filter(r=>r.m===curMes&&r.ti===curTienda);
   if(!recs.length) return;
   // (dic 2026) "Mejor vendedor" y "Líder en HFC" retirados; en su lugar, la comisión estimada del vendedor (equipo RMM)
-  if(esCanalRMM()&&curVend){
+  // Solo la ven COMERCIAL, AMPARO y GRACIE; los vendedores (ingreso con PIN) no
+  if(esCanalRMM()&&curVend&&!SOLO&&MOT_EDITORES.includes(mmUsuario())){
     kpisEl.insertAdjacentHTML("beforeend", `<div class="kpi" id="vcComis"><div class="lbl">💰 Comisión estimada</div><div class="sub" style="margin-top:8px">Calculando…</div></div>`);
     vcComision();
   }
