@@ -21,7 +21,8 @@ const RMM_CFG={
   minFacturacion:700,             // asesor: mínimo de CF (mercados + postpago multimarca) para comisionar
   cuotaRecargaAsesor:13000,       // por asesor; supervisor y coordinador = 13,000 × N° asesores
   supMinPostpago:40, supMinHfc:5, // supervisor: objetivos mínimos del equipo
-  coordCuotaCF:4000,              // coordinador: cuota mensual de CF del equipo
+  coordCuotaCF:4000,              // coordinador: cuota mensual de CF del equipo (Gestión MM)
+  tpcCuotaCF:4000,                // coordinador: objetivo de facturación de la Gestión TPC (San Felipe)
   tpcTramos:[[1.3,500],[1,250],[0.9,120]] // coordinador: bono TPC (San Felipe) por cumplimiento de CF
 };
 // Montos por banda de cargo fijo: <39.80 | 39.90-49.80 | 49.90-55.80 | 55.90-69.80 | 69.90-95.80 | ≥95.90
@@ -122,31 +123,30 @@ function recargaDe(vend,k){ const rc=RMM.recarga; if(!rc||rc.mes!==k%100) return
 function esDe(nombreCorto,vend,equipo){ const a=nTok(nombreCorto);
   const sc=v=>nTok(v).filter(t=>a.includes(t)).length; const mi=sc(vend); if(!mi) return false;
   return !(equipo||[]).some(v=>v!==vend&&sc(v)>=mi); }
-const s2=v=>Math.round(v*100)/100;
+const s2=v=>Math.round(v*100)/100, fm=v=>'S/ '+Math.round(v).toLocaleString('es-PE');
 
 // ---------- ASESOR ----------
-// opts: {equipo:[nombres de vendedores], esMio:(dn)=>bool, fMkt}
+// Columnas iguales al cuadro de comisiones de Blazel: HFC · Postpago · Prepago (mercados) · Multimarcas · Bono recarga · Total
+// opts: {equipo:[nombres], esMio:(dn)=>bool, fMkt}
 function asesor(vend,k,opts){ opts=opts||{}; const D=RMM.datos; if(!D) return null; const T=RMM_T.ase, F=factores(k,opts);
   const mk=D.mkt.filter(r=>r.k===k&&esDe(r.as,vend,opts.equipo));
   const esMio=opts.esMio||(dn=>{ const v=D.vendDe[dn]; return !!v&&nTok(vend).filter(t=>nTok(v).includes(t)).length>=2; });
   const mm=D.mm.filter(r=>r.k===k&&esMio(r.dn));
-  let c1=0,cfMkt=0; const n={altaPre:0,portPre:0,postAlta:0,postPort:0,hfc:0};
+  let hfc=0,post=0,pre=0,cfMkt=0; const n={altaPre:0,portPre:0,postAlta:0,postPort:0,hfc:0};
   mk.forEach(r=>{ n[r.tipo]++;
-    if(r.tipo==='altaPre') c1+=T.altaPre; else if(r.tipo==='portPre') c1+=T.portPre;
-    else if(r.tipo==='postAlta'){ c1+=T.postAlta[banda(r.cf)]; cfMkt+=r.cf; }
-    else if(r.tipo==='postPort'){ c1+=T.postPort90[banda(r.cf)]; cfMkt+=r.cf; }
-    else if(r.tipo==='hfc'){ c1+=hfcAsesor(r.play,r.cf); cfMkt+=r.cf; } });
+    // Como en el cálculo de Blazel (nov 2026): la porta prepago ≥90 días va en la columna "Post" (hoja Móvil_ASESOR); "Pre" son solo altas
+    if(r.tipo==='altaPre') pre+=T.altaPre; else if(r.tipo==='portPre') post+=T.portPre;
+    else if(r.tipo==='postAlta'){ post+=T.postAlta[banda(r.cf)]; cfMkt+=r.cf; }
+    else if(r.tipo==='postPort'){ post+=T.postPort90[banda(r.cf)]; cfMkt+=r.cf; }
+    else if(r.tipo==='hfc'){ hfc+=hfcAsesor(r.play,r.cf); cfMkt+=r.cf; } });
   let c2=0,cfMM=0; mm.forEach(r=>{ c2+=(r.p90?T.mmPort90:T.mmAlta)[banda(r.cf)]; cfMM+=r.cf; });
-  const rc=recargaDe(vend,k), recProy=rc?rc.venta*F.fRec:0, cuotaRec=rc&&rc.cuota?rc.cuota:RMM_CFG.cuotaRecargaAsesor;
-  const calc=(fa,fb,fr)=>{ const fact=cfMkt*fa+cfMM*fb, activa=fact>=RMM_CFG.minFacturacion, base=activa?c1*fa+c2*fb:0;
-    const cumple=rc?rc.venta*fr>=cuotaRec:false; return {fact,activa,base,cumple,total:base*(cumple?1.1:0.9)}; };
+  const rc=recargaDe(vend,k), cuotaRec=rc&&rc.cuota?rc.cuota:RMM_CFG.cuotaRecargaAsesor;
+  const calc=(fa,fb,fr)=>{ const fact=cfMkt*fa+cfMM*fb, activa=fact>=RMM_CFG.minFacturacion;
+    const col={hfc:hfc*fa,post:post*fa,pre:pre*fa,mm:c2*fb}, base=activa?col.hfc+col.post+col.pre+col.mm:0;
+    const recProy=rc?rc.venta*fr:0, cumple=rc?recProy>=cuotaRec:false, total=base*(cumple?1.1:0.9);
+    return {fact,activa,col,base,recProy,cumple,rec:total-base,total}; };
   const hoy=calc(1,1,1), cierre=calc(F.fMkt,F.fMM,F.fRec);
-  return {quien:vend,k,F,n,nMM:mm.length,c1:s2(c1),c2:s2(c2),cfMkt:s2(cfMkt),cfMM:s2(cfMM),rec:rc,recProy,cuotaRec,hoy,cierre,mov:RMM_CFG.movAsesor,
-    desglose:[
-      ['Mercados (Comp. 1)',`${n.altaPre} altas prepago · ${n.portPre} port. prepago · ${n.postAlta+n.postPort} postpago · ${n.hfc} HFC`,c1*F.fMkt],
-      ['Multimarcas (Comp. 2)',`${mm.length} líneas postpago de su cartera`,c2*F.fMM],
-      ['Condición S/ '+RMM_CFG.minFacturacion,`CF al cierre ≈ S/ ${Math.round(cierre.fact)} ${cierre.activa?'✅ cumple':'❌ no llega: sin comisión'}`,null],
-      ['Recargas (Comp. 3)',rc?`al cierre ≈ S/ ${Math.round(recProy)} de ${cuotaRec} → ${cierre.cumple?'+10%':'−10%'}`:'sin dato de recarga → −10%',null]]};
+  return {tipo:'ase',quien:vend,k,F,n,nMM:mm.length,cuotaRec,tieneRec:!!rc,hoy,cierre};
 }
 // ---------- SUPERVISORA (todo el equipo) ----------
 function supervisor(k,opts){ opts=opts||{}; const D=RMM.datos; if(!D) return null; const T=RMM_T.sup, F=factores(k,opts);
@@ -158,51 +158,106 @@ function supervisor(k,opts){ opts=opts||{}; const D=RMM.datos; if(!D) return nul
   let c2=0; mm.forEach(r=>{ c2+=(r.p90?T.mmPort90:T.mmAlta)[banda(r.cf)]; });
   const rc=RMM.recarga&&RMM.recarga.mes===k%100?RMM.recarga:null;
   const recV=rc?rc.filas.reduce((s,f)=>s+f.venta,0):0, recC=rc?rc.filas.reduce((s,f)=>s+(f.cuota||0),0):0;
-  const calc=(fa,fb,fr)=>{ const pre=Math.floor(n.altaPre*fa/50)*T.altaPre50, okPost=n.post*fa>=RMM_CFG.supMinPostpago, okHfc=n.hfc*fa>=RMM_CFG.supMinHfc;
-    const c1=pre+cPort*fa+(okPost?cPost*fa:0)+(okHfc?cHfc*fa:0), cumple=recC>0&&recV*fr>=recC, base=c1+c2*fb;
-    return {c1,okPost,okHfc,cumple,base,total:base*(cumple?1.1:0.9)}; };
+  // En el cálculo de Blazel las portas prepago ≥90 están en la hoja Móvil y cuentan para el mínimo de postpago
+  const calc=(fa,fb,fr)=>{ const okPost=(n.post+n.portPre)*fa>=RMM_CFG.supMinPostpago, okHfc=n.hfc*fa>=RMM_CFG.supMinHfc;
+    const col={hfc:okHfc?cHfc*fa:0, post:(okPost?cPost*fa:0)+cPort*fa, pre:Math.floor(n.altaPre*fa/50)*T.altaPre50, mmHfc:0, mmPost:c2*fb};
+    const base=col.hfc+col.post+col.pre+col.mmHfc+col.mmPost, recProy=recV*fr, cumple=recC>0&&recProy>=recC, total=base*(cumple?1.1:0.9);
+    return {okPost,okHfc,col,base,recProy,cumple,rec:total-base,total,nPost:(n.post+n.portPre)*fa,nHfc:n.hfc*fa,nPre:n.altaPre*fa,nMM:mm.length*fb}; };
   const hoy=calc(1,1,1), cierre=calc(F.fMkt,F.fMM,F.fRec);
-  return {k,F,n,nMM:mm.length,recV,recC,hoy,cierre,mov:RMM_CFG.movSup,
-    desglose:[
-      ['Mercados (Comp. 1)',`${Math.round(n.altaPre*F.fMkt)} altas prepago (S/ ${T.altaPre50} c/50) · ${Math.round(n.post*F.fMkt)} postpago ${cierre.okPost?'✅':'❌ mín. '+RMM_CFG.supMinPostpago} · ${Math.round(n.hfc*F.fMkt)} HFC ${cierre.okHfc?'✅':'❌ mín. '+RMM_CFG.supMinHfc}`,cierre.c1],
-      ['Multimarcas (Comp. 2)',`${Math.round(mm.length*F.fMM)} líneas postpago del equipo`,c2*F.fMM],
-      ['Recargas del equipo',rc?`al cierre ≈ S/ ${Math.round(recV*F.fRec).toLocaleString('es-PE')} de ${recC.toLocaleString('es-PE')} → ${cierre.cumple?'+10%':'−10%'}`:'sin dato → −10%',null]]};
+  return {tipo:'sup',k,F,n,nMM:mm.length,recC,hoy,cierre};
 }
-// ---------- COORDINADORA (todo el equipo + TPC) ----------
-// opts.tpc = {pct: cumplimiento proyectado de CF de San Felipe (0..n)}
+// ---------- COORDINADORA (Gestión MM + Gestión TPC) ----------
+// opts.tpc = {fact: facturación CF proyectada de la tienda (San Felipe)}
 function coordinador(k,opts){ opts=opts||{}; const D=RMM.datos; if(!D) return null; const T=RMM_T.coo, F=factores(k,opts);
   const mk=D.mkt.filter(r=>r.k===k), mm=D.mm.filter(r=>r.k===k);
-  const cfMkt=mk.reduce((s,r)=>s+(r.tipo==='postAlta'||r.tipo==='postPort'||r.tipo==='hfc'?r.cf:0),0), cfMM=mm.reduce((s,r)=>s+r.cf,0);
+  const cfPost=mk.reduce((s,r)=>s+(r.tipo==='postAlta'||r.tipo==='postPort'?r.cf:0),0), cfHfc=mk.reduce((s,r)=>s+(r.tipo==='hfc'?r.cf:0),0), cfMM=mm.reduce((s,r)=>s+r.cf,0);
   let c2=0; mm.forEach(r=>{ c2+=(r.p90?T.mmPort90:T.mmAlta)[banda(r.cf)]; });
   const rc=RMM.recarga&&RMM.recarga.mes===k%100?RMM.recarga:null;
   const recV=rc?rc.filas.reduce((s,f)=>s+f.venta,0):0, recC=rc?rc.filas.reduce((s,f)=>s+(f.cuota||0),0):0;
-  const tpcPct=opts.tpc&&isFinite(opts.tpc.pct)?opts.tpc.pct:null;
-  const bonoTpc=tpcPct==null?0:((RMM_CFG.tpcTramos.find(([p])=>tpcPct>=p)||[0,0])[1]);
-  const calc=(fa,fb,fr,tpc)=>{ const cf=cfMkt*fa+cfMM*fb, pct=cf/RMM_CFG.coordCuotaCF;
-    const tasa=pct>=1.3?0.08:pct>=1?0.05:pct>=0.9?0.03:0, c1=tasa*cfMkt*fa, c2x=pct>=1?c2*fb:pct>=0.9?c2*fb*0.9:0;
-    const cumple=recC>0&&recV*fr>=recC, base=c1+c2x+tpc; return {cf,pct,tasa,c1,c2:c2x,tpc,cumple,base,total:base*(cumple?1.1:0.9)}; };
-  const hoy=calc(1,1,1,0), cierre=calc(F.fMkt,F.fMM,F.fRec,bonoTpc);
-  return {k,F,recV,recC,tpcPct,hoy,cierre,
-    desglose:[
-      ['Cuota CF del equipo',`al cierre ≈ S/ ${Math.round(cierre.cf).toLocaleString('es-PE')} de ${RMM_CFG.coordCuotaCF.toLocaleString('es-PE')} (${Math.round(cierre.pct*100)}%)`,null],
-      ['Ventas RMM (Comp. 1)',cierre.tasa?`${cierre.tasa*100}% del CF de mercados`:'menos del 90%: no comisiona',cierre.c1],
-      ['Multimarcas (Comp. 2)',cierre.pct>=1?'tabla completa':cierre.pct>=0.9?'al 90% de la tabla':'menos del 90%: no comisiona',cierre.c2],
-      ['TPC San Felipe (Comp. 3)',tpcPct==null?'sin dato':`${Math.round(tpcPct*100)}% de su cuota CF`,bonoTpc],
-      ['Recargas del equipo',rc?`al cierre ≈ S/ ${Math.round(recV*F.fRec).toLocaleString('es-PE')} de ${recC.toLocaleString('es-PE')} → ${cierre.cumple?'+10%':'−10%'}`:'sin dato → −10%',null]]};
+  const tpcFact=opts.tpc&&isFinite(opts.tpc.fact)?opts.tpc.fact:null;
+  const calc=(fa,fb,fr,conTpc)=>{ const fact=(cfPost+cfHfc)*fa+cfMM*fb, pct=fact/RMM_CFG.coordCuotaCF;
+    const tasa=pct>=1.3?0.08:pct>=1?0.05:pct>=0.9?0.03:0, fMMp=pct>=1?1:pct>=0.9?0.9:0;
+    const col={hfc:tasa*cfHfc*fa, post:tasa*cfPost*fa, pre:0, mmHfc:0, mmPost:c2*fb*fMMp};
+    const tpcPct=conTpc&&tpcFact!=null?tpcFact/RMM_CFG.tpcCuotaCF:null;
+    const bono=tpcPct==null?0:((RMM_CFG.tpcTramos.find(([p])=>tpcPct>=p)||[0,0])[1]);
+    const base=col.hfc+col.post+col.mmPost+bono, recProy=recV*fr, cumple=recC>0&&recProy>=recC, total=base*(cumple?1.1:0.9);
+    return {fact,pct,tasa,col,tpcFact:conTpc?tpcFact:null,tpcPct,bono,base,recProy,cumple,rec:total-base,total}; };
+  const hoy=calc(1,1,1,false), cierre=calc(F.fMkt,F.fMM,F.fRec,true);
+  return {tipo:'coo',k,F,recC,hoy,cierre};
 }
-// ---------- Tarjeta (mismo estilo de las demás) ----------
+// ---------- Equipo completo (para los cuadros de Gracie / Amparo) ----------
+function tituloNombre(s){ return String(s).toLowerCase().replace(/\b\p{L}/gu,c=>c.toUpperCase()); }
+function equipo(k,opts){ const D=RMM.datos; if(!D) return [];
+  const sup=nTok('GRACIE MANRIQUE'), nombres=[];
+  const add=nm=>{ const t=nTok(nm); if(!t.length||t.filter(x=>sup.includes(x)).length>=1&&t.includes('GRACIE')) return;
+    if(nombres.some(o=>nTok(o).filter(x=>t.includes(x)).length>=2)) return; nombres.push(nm); };
+  D.mkt.filter(r=>r.k===k).forEach(r=>add(String(r.as).trim().toUpperCase()));
+  const rc=RMM.recarga; if(rc&&rc.mes===k%100) rc.filas.filter(f=>f.cuota).forEach(f=>add(nTok(f.et).filter(t=>!['VEND','SUP'].includes(t)).join(' ')));
+  return nombres.map(nm=>{ const r=asesor(nm,k,Object.assign({},opts,{equipo:nombres})); r.nombre=tituloNombre(nm); return r; })
+    .sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+}
+
+// ---------- Presentación ----------
+const CSS_T='width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 14px';
+const th=(t,x)=>`<th style="background:#dce9f5;border:1px solid #b8c9da;padding:5px 6px;font-weight:700;text-align:center${x||''}">${t}</th>`;
+const td=(t,x)=>`<td style="border:1px solid #d5dde6;padding:5px 6px;text-align:right;white-space:nowrap${x||''}">${t}</td>`;
+const sol=v=>Math.abs(v)<0.5?'S/ -':'S/ '+v.toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const signo=v=>Math.abs(v)<0.5?'S/ -':(v<0?'− ':'+ ')+sol(Math.abs(v)).replace('S/ ','S/ ');
+function filaAsesor(r,nombre,bold){ const C=r.cierre, c=C.col, b=bold?';font-weight:700;background:#eef4fa':'';
+  return `<tr>${td(nombre+(C.activa?'':' <span title="No llega al mínimo de S/ '+RMM_CFG.minFacturacion+' de cargo fijo" style="color:#b42318">❌</span>'),';text-align:left'+b)}${td(sol(c.hfc),b)}${td(sol(c.post),b)}${td(sol(c.pre),b)}${td(sol(c.mm),b)}${td(signo(C.rec),b+';color:'+(C.rec<0?'#b42318':'#1a7f3c'))}${td(sol(C.total),';font-weight:700'+b)}</tr>`; }
+const cabAsesor=`<tr>${th('Asesor',';text-align:left')}${th('RRMM - HFC')}${th('RRMM - Post')}${th('RRMM - Pre')}${th('Multimarcas')}${th('Bono recarga')}${th('TOTAL')}</tr>`;
+function cuadroAsesores(eq){ if(!eq.length) return '';
+  const s=k=>eq.reduce((a,r)=>a+(k==='rec'?r.cierre.rec:k==='total'?r.cierre.total:(r.cierre.activa?r.cierre.col[k]:0)),0);
+  const tot={cierre:{activa:true,col:{hfc:s('hfc'),post:s('post'),pre:s('pre'),mm:s('mm')},rec:s('rec'),total:s('total')}};
+  return `<h4 style="margin:4px 0">Asesores RRMM</h4><div style="overflow-x:auto"><table style="${CSS_T}">${cabAsesor}${eq.map(r=>filaAsesor(r,r.nombre)).join('')}${filaAsesor(tot,'Total general',1)}</table></div>
+   <div style="font-size:11px;color:#777;margin:-8px 0 14px">❌ = a fin de mes no llegaría al mínimo de S/ ${RMM_CFG.minFacturacion} de cargo fijo (mercados + multimarca): sin ese mínimo no cobra.</div>`; }
+function cuadroSupervisor(r){ const C=r.cierre,c=C.col, b=';font-weight:700;background:#fff7c2';
+  return `<h4 style="margin:4px 0">1) Cálculo Supervisor</h4><div style="overflow-x:auto"><table style="${CSS_T}">
+   <tr>${th('',';background:none;border:none')}${th('Gestión Asesores RRMM','" colspan="3')}${th('Gestión Multimarcas','" colspan="2')}${th('Recargas')}${th('',';background:none;border:none')}</tr>
+   <tr>${th('Supervisor',';text-align:left')}${th('Comisión HFC')}${th('Comisión Postpago')}${th('Comisión Prepago')}${th('Comisión HFC')}${th('Comisión Postpago')}${th('Bono recarga')}${th('TOTAL')}</tr>
+   <tr>${td('Gracie Manrique',';text-align:left')}${td(sol(c.hfc))}${td(sol(c.post))}${td(sol(c.pre))}${td(sol(c.mmHfc))}${td(sol(c.mmPost))}${td(signo(C.rec),';color:'+(C.rec<0?'#b42318':'#1a7f3c'))}${td(sol(C.total),b)}</tr></table></div>
+   <div style="font-size:11px;color:#555;margin:-8px 0 14px;line-height:1.5">
+   ${C.okPost?'✅':'❌'} Postpago del equipo: ≈ ${Math.round(C.nPost)} líneas (mínimo ${RMM_CFG.supMinPostpago}) ·
+   ${C.okHfc?'✅':'❌'} HFC: ≈ ${Math.round(C.nHfc)} instalados (mínimo ${RMM_CFG.supMinHfc}) ·
+   Prepago: ≈ ${Math.round(C.nPre)} altas (S/ 10 por cada 50) ·
+   ${C.cumple?'✅':'❌'} Recarga del equipo: ≈ ${fm(C.recProy)} de ${fm(r.recC)} (${C.cumple?'+10%':'−10%'})</div>`; }
+function cuadroCoordinador(r){ const C=r.cierre,c=C.col, b=';font-weight:700;background:#fff7c2', pc=v=>v==null?'-':(v*100).toFixed(2)+'%';
+  const totMM=c.hfc+c.post+c.mmPost;
+  return `<h4 style="margin:4px 0">2) Cálculo Coordinador</h4><div style="overflow-x:auto"><table style="${CSS_T}">
+   <tr>${th('',';background:none;border:none" colspan="4')}${th('Gestión Asesores RRMM','" colspan="3')}${th('Gestión Multimarcas','" colspan="2')}${th('Bono TPC')}${th('Recargas')}${th('',';background:none;border:none')}</tr>
+   <tr>${th('Gestión',';text-align:left')}${th('Objetivo Facturación')}${th('Facturación Vendida')}${th('% Cumple')}${th('Comisión HFC')}${th('Comisión Postpago')}${th('Comisión Prepago')}${th('Comisión HFC')}${th('Comisión Postpago')}${th('Bono')}${th('Bono recarga')}${th('TOTAL')}</tr>
+   <tr>${td('Gestión MM',';text-align:left')}${td(sol(RMM_CFG.coordCuotaCF))}${td(sol(C.fact))}${td(pc(C.pct))}${td(sol(c.hfc))}${td(sol(c.post))}${td(sol(0))}${td(sol(0))}${td(sol(c.mmPost))}${td(sol(0))}${td('','" rowspan="2')}${td(sol(totMM))}</tr>
+   <tr>${td('Gestión TPC',';text-align:left')}${td(sol(RMM_CFG.tpcCuotaCF))}${td(C.tpcFact==null?'sin dato':sol(C.tpcFact))}${td(pc(C.tpcPct))}${td(sol(0))}${td(sol(0))}${td(sol(0))}${td(sol(0))}${td(sol(0))}${td(sol(C.bono))}${td(sol(C.bono))}</tr>
+   <tr>${td('Total general',';text-align:left;font-weight:700')}${td('','" colspan="3')}${td(sol(c.hfc),';font-weight:700')}${td(sol(c.post),';font-weight:700')}${td(sol(0),';font-weight:700')}${td(sol(0),';font-weight:700')}${td(sol(c.mmPost),';font-weight:700')}${td(sol(C.bono),';font-weight:700')}${td(signo(C.rec),';font-weight:700;color:'+(C.rec<0?'#b42318':'#1a7f3c'))}${td(sol(C.total),b)}</tr></table></div>
+   <div style="font-size:11px;color:#555;margin:-8px 0 14px;line-height:1.5">Gestión MM: ${C.tasa?Math.round(C.tasa*100)+'% del cargo fijo de mercados':'menos del 90%: no paga mercados'}; multimarcas ${C.pct>=1?'al 100%':C.pct>=0.9?'al 90%':'no paga (menos del 90%)'}.
+   Bono TPC: 120 / 250 / 500 desde 90% / 100% / 130%. ${C.cumple?'✅':'❌'} Recarga del equipo: ≈ ${fm(C.recProy)} de ${fm(r.recC)} (${C.cumple?'+10%':'−10%'}).</div>`; }
+const NOTA=`<div style="font-size:11px;color:#888;border-top:1px solid #eee;padding-top:8px;line-height:1.5">Estimado a fin de mes si el equipo sigue al ritmo de hoy, según la circular.
+  Lo que se paga depende de las ventas validadas. Ojo: el Excel de multimarca casi no trae el plan de cada línea, así que la columna Multimarcas se calcula con el plan más bajo y puede salir por debajo de lo real.</div>`;
+
+// Ventana con los cuadros (mismo formato que el cálculo de comisiones de Blazel)
+function abrirCuadros(titulo,html){
+  let m=document.getElementById('rmmModal'); if(m) m.remove();
+  document.body.insertAdjacentHTML('beforeend',`<div id="rmmModal" style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:4vh 10px;overflow:auto" onclick="if(event.target===this)this.remove()">
+   <div style="background:#fff;border-radius:14px;max-width:1000px;width:100%;padding:16px 18px;box-shadow:0 20px 50px rgba(0,0,0,.3);color:#222;font-family:inherit">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:16px">💰 ${titulo}</b>
+     <button onclick="document.getElementById('rmmModal').remove()" style="border:none;background:#eee;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700">✕ Cerrar</button></div>${html}${NOTA}</div></div>`);
+}
+// Tarjeta KPI (mismo estilo de las demás). alClic = código JS que se ejecuta al tocarla.
 let _id=0;
-function tarjeta(titulo,r,nota){
+function tarjeta(titulo,r,alClic){
   if(!r) return '';
-  const f=v=>'S/ '+Math.round(v).toLocaleString('es-PE'), id='rmmd'+(++_id), c=r.cierre.total>0?'green':'amber';
-  const filas=r.desglose.map(([a,b,v])=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed #eee"><span><b>${a}</b><br><span style="color:#777">${b}</span></span>${v==null?'':`<b style="white-space:nowrap">${f(v)}</b>`}</div>`).join('');
-  return `<div class="kpi ${c}" style="cursor:pointer;position:relative" onclick="var d=document.getElementById('${id}');d.style.display=d.style.display==='none'?'block':'none'" title="Toca para ver el desglose">
-    <div class="lbl">💰 ${titulo}</div><div class="val">${f(r.cierre.total)}</div>
-    <div class="sub">estimado al cierre · hoy ${f(r.hoy.total)}${r.mov?` · + ${f(r.mov)} movilidad`:''} · <u>ver desglose</u></div>
-    <div id="${id}" style="display:none;position:absolute;top:calc(100% + 6px);right:0;width:300px;max-width:85vw;z-index:30;background:#fff;border:1px solid #e3e6ea;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:10px 12px;font-size:11.5px;line-height:1.35;text-align:left;color:#333;font-weight:400;text-transform:none;letter-spacing:0">${filas}
-      <div style="margin-top:6px;color:#999">${nota||'Estimado según la circular; lo pagado depende de la validación (carpeta conforme, activación).'}</div></div></div>`;
+  const id='rmmd'+(++_id), c=r.cierre.total>0?'green':'amber';
+  RMM._clic[id]=alClic||(()=>abrirCuadros(titulo+' — estimado a fin de mes', r.tipo==='ase'
+     ? `<div style="overflow-x:auto"><table style="${CSS_T}">${cabAsesor}${filaAsesor(r,tituloNombre(r.quien),1)}</table></div>
+        <div style="font-size:11.5px;color:#555;line-height:1.6">${r.cierre.activa?'✅':'❌'} Cargo fijo a fin de mes ≈ ${fm(r.cierre.fact)} (mínimo ${fm(RMM_CFG.minFacturacion)}${r.cierre.activa?'':': sin ese mínimo no cobra'}).<br>
+        ${r.cierre.cumple?'✅':'❌'} Recarga a fin de mes ≈ ${r.tieneRec?fm(r.cierre.recProy):'sin dato'} de ${fm(r.cuotaRec)} → ${r.cierre.cumple?'se suma 10%':'se descuenta 10%'}.<br>
+        Lleva hoy: ${r.n.altaPre} altas prepago, ${r.n.postAlta+r.n.postPort} postpago, ${r.n.hfc} HFC en mercados y ${r.nMM} líneas postpago de su cartera multimarca.</div>`
+     : r.tipo==='sup'?cuadroSupervisor(r):cuadroCoordinador(r)));
+  return `<div class="kpi ${c}" style="cursor:pointer" onclick="RMM._clic['${id}']()" title="Toca para ver el detalle">
+    <div class="lbl">💰 ${titulo}</div><div class="val">${fm(r.cierre.total)}</div>
+    <div class="sub">estimado a fin de mes · <u>ver detalle</u></div></div>`;
 }
-const RMM={CFG:RMM_CFG,T:RMM_T,desdeLibro,leerRecarga,cargar,asesor,supervisor,coordinador,tarjeta,factores,datos:null,recarga:null,
+const RMM={CFG:RMM_CFG,T:RMM_T,desdeLibro,leerRecarga,cargar,asesor,supervisor,coordinador,equipo,tarjeta,abrirCuadros,cuadroAsesores,cuadroSupervisor,cuadroCoordinador,factores,datos:null,recarga:null,_clic:{},
   usar(datos,recarga){ if(datos) RMM.datos=datos; if(recarga) RMM.recarga=recarga; }};
 window.RMM=RMM;
 })();

@@ -1394,7 +1394,9 @@ async function comisionKpiFragmentGerencia(sel){
 }
 // ===== Comisiones estimadas del equipo RMM: Gracie (supervisora) y Amparo (coordinadora) — cálculo en comisiones_rmm.js =====
 function usuarioActual(){ try{ let p=String(TOKEN||'').split('.')[0].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4)p+='='; return String(JSON.parse(decodeURIComponent(escape(atob(p)))).u||'').toUpperCase(); }catch(e){ return ''; } }
-function rmmQuienes(){ return usuarioActual()==='GRACIE'?['sup']:['sup','coo']; }
+// Quién ve qué: COMERCIAL y AMPARO ven las dos; GRACIE solo la suya; nadie más ve estas comisiones.
+function rmmQuienes(){ const u=(usuarioActual()||String(curLoginType||'')).toUpperCase();
+  return u==='GRACIE'?['sup']:(u==='COMERCIAL'||u==='AMPARO')?['sup','coo']:[]; }
 async function rmmTarjetasEquipo(kpisEl, mesK, fMkt, quienes){
   if(!kpisEl||!window.RMM) return;
   kpisEl.querySelectorAll('.rmm-eq').forEach(e=>e.parentNode.removeChild(e));
@@ -1404,13 +1406,18 @@ async function rmmTarjetasEquipo(kpisEl, mesK, fMkt, quienes){
   try{
     await RMM.cargar();
     const k=mesAnio(mesK)*100+mesNum(mesK), o={fMkt:fMkt>0?fMkt:0};
-    if(quienes.includes('sup')) poner('sup', RMM.tarjeta(T.sup, RMM.supervisor(k,o)));
+    const eq=RMM.equipo(k,o), sup=RMM.supervisor(k,o), titulo='Comisiones estimadas — '+mesLabel(mesK);
+    let coo=null;
     if(quienes.includes('coo')){
       let tpc=null;
-      try{ const d=await fetchTienda(sheetNameFor("Tienda - San Felipe",mesK),mesK); const tr=d.totalRow||{}, m=parseFloat(tr.meta)||0, a=parseFloat(tr.av)||0, av=parseInt(d.avance,10), dm=parseInt(d.dias,10);
-        if(m>0) tpc={pct:a*(av>0&&dm>av?dm/av:1)/m}; }catch(e){}
-      poner('coo', RMM.tarjeta(T.coo, RMM.coordinador(k,Object.assign({},o,{tpc}))));
+      try{ const d=await fetchTienda(sheetNameFor("Tienda - San Felipe",mesK),mesK); const tr=d.totalRow||{}, a=parseFloat(tr.av)||0, av=parseInt(d.avance,10), dm=parseInt(d.dias,10);
+        tpc={fact:a*(av>0&&dm>av?dm/av:1)}; }catch(e){}
+      coo=RMM.coordinador(k,Object.assign({},o,{tpc}));
     }
+    // Al tocar cualquiera de las dos: los cuadros como el cálculo de Blazel (Gracie no ve el de Amparo)
+    const verTodo=()=>RMM.abrirCuadros(titulo, RMM.cuadroAsesores(eq)+RMM.cuadroSupervisor(sup)+(coo?RMM.cuadroCoordinador(coo):''));
+    if(quienes.includes('sup')) poner('sup', RMM.tarjeta(T.sup, sup, verTodo));
+    if(coo) poner('coo', RMM.tarjeta(T.coo, coo, verTodo));
   }catch(e){ console.log('Comisiones RMM no disponibles:',e); kpisEl.querySelectorAll('.rmm-eq .sub').forEach(s=>s.textContent='No se pudo calcular'); }
 }
 async function renderComisionTienda(){
