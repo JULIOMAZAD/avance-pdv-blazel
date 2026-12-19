@@ -1405,6 +1405,10 @@ async function rmmTarjetasEquipo(kpisEl, mesK, fMkt, quienes){
   const poner=(q,html)=>{ const e=kpisEl.querySelector('.rmm-eq[data-q="'+q+'"]'); if(e) e.outerHTML=html.replace('class="kpi ','class="kpi rmm-eq '); };
   try{
     await RMM.cargar();
+    // Proyección de mercados: SIEMPRE con el avance de MMR-Mercados (días de trabajo), para que el número
+    // sea el mismo si se mira desde MMR-Mercados, MM-Multimarca o la pantalla de Gracie.
+    if(!(fMkt>0)){ try{ const d=await fetchTienda(sheetNameFor("MM - Recargas",mesK),mesK), a=parseInt(d.avance,10), dm=parseInt(d.dias,10);
+      fMkt=a>0&&dm>a?dm/a:(a>0?1:0); }catch(e){} }
     const k=mesAnio(mesK)*100+mesNum(mesK), o={fMkt:fMkt>0?fMkt:0};
     const eq=RMM.equipo(k,o), sup=RMM.supervisor(k,o), titulo='Comisiones estimadas — '+mesLabel(mesK);
     let coo=null;
