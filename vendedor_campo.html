@@ -693,21 +693,122 @@ function cargarMM(){
       { const nk=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim(), vis={};
         for(let i=0;i<cartera.length;i++){ const f=cartera[i], key=nk(f.nom)+'|'+nk(f.dir); if(!nk(f.nom)||!nk(f.dir)||/^(BLOQUEADO|ASIGNAR|SIN NOMBRE|-)$/.test(nk(f.nom))||/^(BLOQUEADO|ASIGNAR|-)$/.test(nk(f.dir))) continue;
           if(vis[key]&&vis[key].dn!==f.dn){ vis[key].reps.push(f.dn, ...f.reps); cartera.splice(i,1); i--; } else if(!vis[key]) vis[key]=f; } }
-      const enCart=new Set(cartera.map(f=>f.dn)), repDe={};
-      cartera.forEach(f=>{ f.reps=f.reps.filter(x=>x!==f.dn&&!enCart.has(x)); f.reps.forEach(x=>{ repDe[x]=f;
-        Object.entries(agg[x]||{}).forEach(([k,v])=>{ const a=agg[f.dn]||(agg[f.dn]={}); a[k]=(a[k]||[]).concat(v); });
-        Object.entries(cfb[x]||{}).forEach(([k,v])=>{ const c=cfb[f.dn]||(cfb[f.dn]={}); c[k]=(c[k]||[]).concat(v); }); }); });
+      const enCart=new Set(cartera.map(f=>f.dn));
+      // repsX = reemplazos que vienen del Excel; las ventas se juntan en mmAplicarReps (Excel + los registrados en la página)
+      cartera.forEach(f=>{ f.repsX=f.reps.filter(x=>x!==f.dn&&!enCart.has(x)); f.reps=f.repsX.slice(); });
       const planes=[]; const pr=J('PLANES');
       if(pr.length){ const hd=(pr[0]||[]).map(x=>String(x||'').toUpperCase()); const cF=hd.indexOf('FECHA'), cA=hd.indexOf('ASESOR'), cC=hd.findIndex(x=>x.indexOf('CARGO FIJO')>=0);
         for(let i=1;i<pr.length;i++){ const r=pr[i]; if(!r||!(r[cF] instanceof Date)||!r[cA])continue;
           const mm=String(r[cC]==null?'':r[cC]).replace(',','.').match(/\d+(\.\d+)?/);
           planes.push({k:r[cF].getFullYear()*100+r[cF].getMonth()+1,d:r[cF].getDate(),as:String(r[cA]),cf:mm?parseFloat(mm[0]):0}); } }
       const planesMeses=new Set(planes.map(p=>p.k));
-      MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev,lect,enCart,repDe}; MM_MES=meses.length?meses[meses.length-1]:null;
+      MMC={agg,maxd,meses,cartera,planes,planesMeses,cfb,prev,lect,enCart,repDe:{},aggM:{},cfbM:{}}; mmAplicarReps(); MM_MES=meses.length?meses[meses.length-1]:null;
       MM_LOADING=false; renderMM(); })
     .catch(e=>{ console.log('Multimarca no disponible:',e); MM_LOADING=false; MMC={error:String(e)}; renderMM(); });
   if(window.XLSX) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s); }
 }
+// ===== REEMPLAZOS (mismo punto, otro DNI/RUC/carnet): Excel (columna DNI REEMPLAZO) + los registrados en la página =====
+// Los de la página se guardan en el Apps Script (pestaña REEMPLAZOS) y los ven todos. Pueden registrar: MOT_EDITORES.
+let MM_REP={}, MM_REP_OK=false, MM_REP_SEL=null, MM_REP_EL=null;
+function cargarReemplazos(){
+  const sep=SCRIPT_URL.includes('?')?'&':'?';
+  fetch(SCRIPT_URL+sep+'modo=reemplazos&t='+Date.now(),{cache:'no-store'}).then(r=>r.json())
+    .then(j=>{ if(j&&j.ok&&j.reemplazos){ MM_REP=j.reemplazos; MM_REP_OK=true; mmAplicarReps(); renderMM(); } else console.log('Reemplazos no disponibles:',j&&j.error); })
+    .catch(e=>console.log('Reemplazos no disponibles:',e));
+}
+function mmAplicarReps(){
+  if(!MMC||!MMC.cartera) return;
+  const dueno={}; Object.entries(MM_REP).forEach(([dn,rs])=>rs.forEach(x=>{ dueno[x]=dn; }));
+  const repDe={}, aggM={}, cfbM={};
+  MMC.cartera.forEach(f=>{
+    const s=new Set(f.repsX.filter(x=>!dueno[x]||dueno[x]===f.dn)); (MM_REP[f.dn]||[]).forEach(x=>s.add(x));
+    f.reps=[...s].filter(x=>x!==f.dn&&!MMC.enCart.has(x));
+    if(!f.reps.length) return;
+    const a={}, c={}, jun=(dst,src)=>Object.entries(src||{}).forEach(([k,v])=>{ dst[k]=(dst[k]||[]).concat(v); });
+    jun(a,MMC.agg[f.dn]); jun(c,MMC.cfb[f.dn]);
+    f.reps.forEach(x=>{ repDe[x]=f; jun(a,MMC.agg[x]); jun(c,MMC.cfb[x]); });
+    aggM[f.dn]=a; cfbM[f.dn]=c; });
+  MMC.repDe=repDe; MMC.aggM=aggM; MMC.cfbM=cfbM;
+}
+function mmAggOf(dn){ return MMC.aggM[dn]||MMC.agg[dn]||{}; }
+function mmCfbOf(dn){ return MMC.cfbM[dn]||MMC.cfb[dn]||{}; }
+function mmEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+// Panel "Enlazar reemplazo": se crea una sola vez y se mueve a su lugar en cada renderMM (así no se borra lo escrito)
+function mmRepPanel(){
+  if(MM_REP_EL) return MM_REP_EL;
+  const d=document.createElement('div'); d.className='table-card'; d.id='mmRepPanel';
+  d.style.cssText='padding:14px 16px;margin-bottom:.8rem;border-left:4px solid #13A05F';
+  d.innerHTML=`<div style="font-size:14px;font-weight:800;color:#1a1a2e;margin-bottom:8px">🔁 Enlazar número de reemplazo</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:1;min-width:240px;position:relative">
+        <div style="font-size:11.5px;color:#666;font-weight:700;margin-bottom:3px">1. Cliente (DNI, RUC, carnet o nombre)</div>
+        <input id="mmRepQ" autocomplete="off" placeholder="Ej: 6328064 o Valeria Abreu" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px">
+        <div id="mmRepSug" style="position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);display:none;max-height:280px;overflow:auto"></div>
+      </div>
+      <div style="width:220px">
+        <div style="font-size:11.5px;color:#666;font-weight:700;margin-bottom:3px">2. Documento de reemplazo</div>
+        <input id="mmRepN" inputmode="numeric" autocomplete="off" placeholder="DNI / RUC / carnet nuevo" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px">
+      </div>
+      <div><div style="font-size:11.5px;margin-bottom:3px">&nbsp;</div>
+        <button id="mmRepBtn" style="padding:9px 18px;border-radius:10px;border:none;background:#13A05F;color:#fff;font-weight:800;font-size:13px;cursor:pointer">Guardar</button></div>
+    </div>
+    <div id="mmRepInfo" style="margin-top:10px;font-size:12.5px;color:#444"></div>`;
+  const q=d.querySelector('#mmRepQ'), n=d.querySelector('#mmRepN');
+  q.addEventListener('input',()=>{ MM_REP_SEL=null; mmRepSugerir(q.value); mmRepPintar(); });
+  q.addEventListener('focus',()=>{ if(!MM_REP_SEL&&q.value) mmRepSugerir(q.value); });
+  document.addEventListener('click',e=>{ if(!d.contains(e.target)) d.querySelector('#mmRepSug').style.display='none'; });
+  n.addEventListener('keydown',e=>{ if(e.key==='Enter') mmRepGuardar(); });
+  d.querySelector('#mmRepBtn').addEventListener('click',mmRepGuardar);
+  MM_REP_EL=d; mmRepPintar(); return d;
+}
+function mmRepBuscar(q){
+  const qq=String(q||'').trim(), qd=mmNd(qq), qn=mmNorm(qq); if(!qq) return [];
+  const num=/^[\d\s.-]+$/.test(qq);
+  return MMC.cartera.filter(f=>num?(qd.length>=4&&(f.dn.indexOf(qd)>=0||f.reps.some(x=>x.indexOf(qd)>=0))):(qn.length>=2&&(mmNorm(f.nom).indexOf(qn)>=0||mmNorm(f.dir).indexOf(qn)>=0))).slice(0,10);
+}
+function mmRepSugerir(q){
+  const box=MM_REP_EL.querySelector('#mmRepSug'), L=mmRepBuscar(q);
+  if(!String(q||'').trim()){ box.style.display='none'; return; }
+  box.innerHTML=L.length?L.map(f=>`<div data-dn="${f.dn}" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid #f0f0f0;font-size:12.5px" onmouseover="this.style.background='#eef8f2'" onmouseout="this.style.background=''"><b>${mmEsc(f.nom||'-')}</b> <span style="color:#888">· DNI ${f.dn} · ${mmEsc(f.vend)}</span>${f.dir?`<div style="font-size:11px;color:#999">${mmEsc(f.dir)}</div>`:''}</div>`).join('')
+    :'<div style="padding:10px 12px;color:#999;font-size:12.5px">No hay clientes con ese dato en la cartera.</div>';
+  box.querySelectorAll('[data-dn]').forEach(el=>el.addEventListener('click',()=>{ MM_REP_SEL=el.getAttribute('data-dn');
+    const f=MMC.cartera.find(x=>x.dn===MM_REP_SEL); MM_REP_EL.querySelector('#mmRepQ').value=f?`${f.nom} (DNI ${f.dn})`:MM_REP_SEL;
+    box.style.display='none'; mmRepPintar(); MM_REP_EL.querySelector('#mmRepN').focus(); }));
+  box.style.display='block';
+}
+function mmRepPintar(){
+  if(!MM_REP_EL) return; const info=MM_REP_EL.querySelector('#mmRepInfo');
+  if(!MM_REP_OK){ info.innerHTML='<span style="color:#999">⏳ Cargando reemplazos guardados…</span>'; return; }
+  const f=MM_REP_SEL&&MMC.cartera.find(x=>x.dn===MM_REP_SEL);
+  if(!f){ info.innerHTML='<span style="color:#888">Busca el cliente, tócalo en la lista y escribe el documento nuevo. Sus ventas se sumarán a ese cliente para todos.</span>'; return; }
+  const srv=MM_REP[f.dn]||[];
+  info.innerHTML=`<b>${mmEsc(f.nom)}</b> (DNI ${f.dn}, ${mmEsc(f.vend)}) · reemplazos: `+(f.reps.length?f.reps.map(x=>`<span style="display:inline-block;margin:2px 4px 2px 0;padding:3px 8px;border-radius:12px;background:#e8f6ee;color:#0b6b3f;font-weight:700">${x}${srv.includes(x)?` <a href="#" data-q="${x}" title="Quitar este reemplazo" style="color:#a00;text-decoration:none;margin-left:4px">✕</a>`:' <span style="font-weight:400;color:#888">(del Excel)</span>'}</span>`).join(''):'<span style="color:#999">ninguno todavía</span>');
+  info.querySelectorAll('[data-q]').forEach(a=>a.addEventListener('click',e=>{ e.preventDefault(); mmRepEnviar(f.dn,a.getAttribute('data-q'),'quitar'); }));
+}
+function mmRepGuardar(){
+  const n=MM_REP_EL.querySelector('#mmRepN'), rp=mmNd(n.value);
+  if(!MM_REP_SEL){ alert('Primero busca el cliente y tócalo en la lista.'); return; }
+  if(rp.length<6){ alert('Escribe el documento de reemplazo (DNI, RUC o carnet, solo números).'); n.focus(); return; }
+  if(rp===MM_REP_SEL){ alert('El reemplazo no puede ser el mismo documento del cliente.'); return; }
+  if(MMC.enCart.has(rp)){ const o=MMC.cartera.find(x=>x.dn===rp); alert(`Ese documento ya es un cliente de la cartera: ${o?o.nom:rp}. No se puede enlazar como reemplazo.`); return; }
+  const otro=MMC.repDe[rp]; if(otro&&otro.dn!==MM_REP_SEL&&!confirm(`Ese documento ya está enlazado a ${otro.nom}. ¿Moverlo a este cliente?`)) return;
+  mmRepEnviar(MM_REP_SEL,rp,'agregar');
+}
+function mmRepEnviar(dn,rp,accion){
+  const btn=MM_REP_EL.querySelector('#mmRepBtn'); btn.disabled=true; btn.textContent='Guardando…';
+  fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({modo:'reemplazo',token:sessionStorage.getItem('blazelToken')||'',dn,rep:rp,accion})})
+    .then(r=>r.json()).then(j=>{ if(!j||!j.ok) throw new Error((j&&j.error)||'No se pudo guardar');
+      Object.keys(MM_REP).forEach(k=>{ MM_REP[k]=MM_REP[k].filter(x=>x!==rp); if(!MM_REP[k].length) delete MM_REP[k]; });
+      if(accion==='agregar') (MM_REP[dn]||(MM_REP[dn]=[])).push(rp);
+      if(accion==='agregar') MM_REP_EL.querySelector('#mmRepN').value='';
+      mmAplicarReps(); renderMM(); })
+    .catch(e=>alert('❌ No se guardó el reemplazo: '+e.message))
+    .finally(()=>{ btn.disabled=false; btn.textContent='Guardar'; mmRepPintar(); });
+}
+function mmRepMontar(){ const host=document.getElementById('mmRepHost'); if(host) host.appendChild(mmRepPanel()); }
+function mmRepPrefill(dnCli,rp){ const p=mmRepPanel(); MM_REP_SEL=dnCli; const f=MMC.cartera.find(x=>x.dn===dnCli);
+  p.querySelector('#mmRepQ').value=f?`${f.nom} (DNI ${f.dn})`:dnCli; p.querySelector('#mmRepN').value=rp; mmRepPintar();
+  p.scrollIntoView({behavior:'smooth',block:'center'}); p.querySelector('#mmRepBtn').focus(); }
 function mmEsDe(vendMM,vend){ const a=normTok(vend), b=normTok(vendMM); return a.length>0 && a.every(t=>b.includes(t)); }
 function mmSetFiltro(f){ MM_FILTRO=f; renderMM(); }
 function mmBuscar(v){ MM_Q=v; renderMM(); const i=document.getElementById('mmQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
@@ -727,7 +828,7 @@ function mmBuscarFuera(q){
   return `<div class="table-card" style="padding:14px 16px;margin-bottom:.6rem;border-left:4px solid #e0a82e">
     ⚠️ El DNI <b>${q.trim()}</b> <b>no está en la cartera</b>, pero tiene ventas: ${vent}.
     ${mismos.length?`<div style="margin-top:8px">🔁 <b>Posible reemplazo de:</b> <b>${mismos[0].nom}</b> (DNI ${mismos[0].dn}, ${mismos[0].vend}) — usa su mismo lector biométrico, donde ese cliente hizo ${fmt(sc(mismos[0]))} ventas.</div>${mismos.length>1?`<div style="margin-top:4px;font-size:12px;color:#777">Ese lector también lo usaron: ${mismos.slice(1).map(f=>`${f.nom} (${fmt(sc(f))})`).join(', ')}.</div>`:''}`:''}
-    <div style="margin-top:8px;font-size:12px;color:#666">Para enlazarlo: en MAESTRO_MM, en la fila del cliente al que reemplaza, escribe este DNI en la columna <b>DNI REEMPLAZO</b>. Corre ACTUALIZAR y sube el Excel.</div></div>`;
+    <div style="margin-top:8px;font-size:12px;color:#666">${MM_PUEDE_MOT?(mismos.length?`<button onclick="mmRepPrefill('${mismos[0].dn}','${dn}')" style="padding:6px 12px;border-radius:8px;border:none;background:#13A05F;color:#fff;font-weight:700;font-size:12px;cursor:pointer">🔁 Enlazar como reemplazo de ${mmEsc(mismos[0].nom)}</button> o usa el panel <b>Enlazar número de reemplazo</b> con otro cliente.`:`Para enlazarlo usa el panel <b>Enlazar número de reemplazo</b> de arriba.`):'Para enlazarlo, pide a coordinación que lo registre.'}</div></div>`;
 }
 function mmSetMes(k){ MM_MES=k; renderMM(); }
 function mmSetVend(v){ MM_VEND=v; MM_DIST=''; renderMM(); }
@@ -748,7 +849,7 @@ function mmEquipo(){ const base=[...new Set(DATA.filter(r=>r.m===curMes&&r.ti===
 function mmDistN(d){ return String(d||'SIN DISTRITO').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().replace(/\s+/g,' ').toUpperCase(); }
 // Avance por DISTRITO (solo coordinación y comercial): mismos indicadores a días iguales, por distrito de la cartera
 function mmDistAgg(rows,k,kp,D){
-  const cf=(f,kk)=>{ let s=0; ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); return s; };
+  const cf=(f,kk)=>{ let s=0; (mmCfbOf(f.dn)[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); return s; };
   const g={}; rows.forEach(f=>{ const n=mmDistN(f.dist); const o=g[n]||(g[n]={n,cli:0,pa:0,pc:0,sa:0,sc:0,cpa:0,cpc:0,csa:0,csc:0,fa:0,fc:0});
     o.cli++; o.pa+=f.pa;o.pc+=f.pc;o.sa+=f.sa;o.sc+=f.sc; if(f.pa>0)o.cpa++; if(f.pc>0)o.cpc++; if(f.sa>0)o.csa++; if(f.sc>0)o.csc++;
     o.fa+=cf(f,kp); o.fc+=cf(f,k); });
@@ -833,14 +934,14 @@ function renderMM(){
   if(MM_MODE){ h+=`<div class="pick" style="display:block!important"><div class="vh">Vendedor</div><div class="chips">${chip(todos,'👥 Todo el equipo','mmSetVend(\'__ALL__\')','#1a1a2e')}${equipo.map(v=>chip(MM_VEND===v,v,`mmSetVend('${v.replace(/'/g,"\\'")}')`,'#cc0000')).join('')}</div></div>`; }
   if(!fs.length){ el.innerHTML=h+card('<div class="empty" style="padding:1.2rem">Este vendedor no tiene cartera Multimarca asignada.</div>'); return; }
   const k=MM_MES, kp=MMC.prev(k), D=MMC.maxd[k];
-  const rows=fs.map(f=>{ const a=MMC.agg[f.dn]||{}, o={...f,pa:0,pc:0,sa:0,sc:0,quien:todos?vendDe(f):''};
+  const rows=fs.map(f=>{ const a=mmAggOf(f.dn), o={...f,pa:0,pc:0,sa:0,sc:0,quien:todos?vendDe(f):''};
     (a[k]||[]).forEach(v=>{ if((v>>1)<=D){ if(v&1)o.sc++; else o.pc++; } });
     (a[kp]||[]).forEach(v=>{ if((v>>1)<=D){ if(v&1)o.sa++; else o.pa++; } }); return o; });
   let pa=0,pc=0,sa=0,sc=0,cpa=0,cpc=0,csa=0,csc=0;
   rows.forEach(f=>{ pa+=f.pa;pc+=f.pc;sa+=f.sa;sc+=f.sc; if(f.pa>0)cpa++; if(f.pc>0)cpc++; if(f.sa>0)csa++; if(f.sc>0)csc++; });
   // Cargo fijo (mismo método del cruce de Ronny): suma el precio del plan de cada línea POSTPAGO de la cartera en BASE
   // (columna PLAN_COMERCIAL, ej. "MAX 29.90"). Si la línea no trae plan se cuenta 29.90, el plan más bajo.
-  const cfMes=kk=>{ let s=0; fs.forEach(f=>{ ((MMC.cfb[f.dn]||{})[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
+  const cfMes=kk=>{ let s=0; fs.forEach(f=>{ (mmCfbOf(f.dn)[kk]||[]).forEach(([d,pr])=>{ if(d<=D)s+=pr; }); }); return s; };
   const cfc=cfMes(k), cfa=cfMes(kp);
   const DL=MM_MODE?mmDistAgg(rows,k,kp,D):[];
   const mmKpiD=(lbl,act,ant,u)=>mmKpi(lbl,act,ant,u);
@@ -875,6 +976,7 @@ function renderMM(){
       ${chip(MM_FILTRO==='rojo',`🔴 Bajando (${rojos.length})`,"mmSetFiltro('rojo')",'#cc0000')}${chip(MM_FILTRO==='sin',`⛔ Sin activar (${sinAct.length})`,"mmSetFiltro('sin')",'#1a1a2e')}${chip(MM_FILTRO==='todos',`Todos (${rowsD.length})`,"mmSetFiltro('todos')",'#555')}
       ${MM_MODE&&MM_DIST?`<button onclick="mmSetDist('${MM_DIST}')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #13A05F;background:#e8f6ee;color:#0b6b3f;font-weight:700;font-size:12px;cursor:pointer">📍 ${MM_DIST} ✕</button>`:''}<span style="font-size:12px;color:#666">${MM_FILTRO==='sin'?`Sin activar = vendían en ${nB} y en ${nA} no activan nada, a los mismos días.`:`Bajando = activan menos que en ${nB} a los mismos días, de la mayor caída a la menor.`}</span></div>`;
   h+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:.6rem"><input id="mmQ" value="${qq.replace(/"/g,'&quot;')}" oninput="mmBuscar(this.value)" placeholder="🔎 Buscar cliente por DNI / documento o nombre…" style="flex:1;max-width:460px;padding:9px 14px;border:1.5px solid #d6d9de;border-radius:10px;font-size:13px;outline:none">${qq?`<button onclick="mmBuscar('')" style="padding:8px 12px;border-radius:10px;border:1.5px solid #ddd;background:#fff;font-weight:700;cursor:pointer">✕ Limpiar</button><span style="font-size:12px;color:#666">${lista.length} resultado${lista.length===1?'':'s'} en ${todos?'todo el equipo':'esta cartera'}</span>`:''}</div>`;
+  if(MM_MODE&&MM_PUEDE_MOT) h+='<div id="mmRepHost"></div>';
   if(MM_MOT_OK&&(Object.keys(motCnt).length||MM_PUEDE_MOT)){ const mc=Object.entries(motCnt).sort((a,b)=>b[1]-a[1]), tot=mc.reduce((t,x)=>t+x[1],0);
     const mchip=(on,txt,fn)=>`<button onclick="${fn}" style="padding:4px 10px;border-radius:14px;border:1.5px solid ${on?'#cc0000':'#f0c9c9'};background:${on?'#cc0000':'#fff'};color:${on?'#fff':'#a00'};font-weight:700;font-size:11px;cursor:pointer">${txt}</button>`;
     h+=`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:.6rem"><span style="font-size:12px;font-weight:800;color:#1a1a2e">📝 Motivos de baja · ${nA}:</span>
@@ -882,20 +984,20 @@ function renderMM(){
       ${mchip(MM_MOT_FILTRO==='__SIN__',`Sin motivo`,"mmMotFiltro('__SIN__')")}
       <span style="font-size:11.5px;color:#888">${tot?`${tot} cliente${tot===1?'':'s'} con motivo`:'Aún no hay motivos registrados'}${MM_PUEDE_MOT?' · elige el motivo en la última columna (se guarda solo)':''}</span></div>`; }
   if(qq&&MM_MODE&&/^\d+$/.test(qq)&&!lista.length) h+=mmBuscarFuera(qq);
-  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':MM_MOT_FILTRO?'Ningún cliente con ese filtro de motivo.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; return; }
+  if(!lista.length){ h+=card(`<div class="empty" style="padding:1.2rem">${qq?'Sin resultados en la cartera.':MM_MOT_FILTRO?'Ningún cliente con ese filtro de motivo.':`✅ ${MM_FILTRO==='sin'?'Ningún cliente sin activar.':'Ningún cliente en rojo.'} ¡Bien!`}</div>`); el.innerHTML=h; mmRepMontar(); return; }
   h+=`<div class="table-card"><div class="table-wrap"><table><thead><tr>
       <th>Cliente</th>${todos?'<th>Vendedor</th>':''}<th>Distrito</th><th>Prepago<br>${sB} → ${sA}</th><th>Postpago<br>${sB} → ${sA}</th><th>Total ${sB}</th><th>Total ${sA}</th><th>Diferencia</th>${MM_MOT_OK?'<th>Motivo de baja</th>':''}</tr></thead><tbody>`;
   lista.forEach(f=>{ const ta=TA(f), tc=T(f);
     h+=`<tr><td>${f.nom||'-'}${f.dir?`<div style="font-size:11px;color:#888;font-weight:400">${f.dir}</div>`:''}<div style="font-size:10.5px;color:#999;font-weight:400">DNI ${f.dn}${f.reps.length?` · <span style="color:#0b6b3f;font-weight:700">🔁 reemplazo: ${f.reps.join(', ')}</span>`:''}</div></td>${todos?`<td style="font-size:12px">${f.quien}</td>`:''}<td>${cap(f.dist)}</td>
       <td>${fmt(f.pa)} → <b>${fmt(f.pc)}</b></td><td>${fmt(f.sa)} → <b>${fmt(f.sc)}</b></td><td>${fmt(ta)}</td><td><b>${fmt(tc)}</b></td><td>${mmDif(tc,ta)}</td>${MM_MOT_OK?`<td>${mmMotCelda(f,k)}</td>`:''}</tr>`; });
   h+=`</tbody></table></div></div>`;
-  el.innerHTML=h;
+  el.innerHTML=h; mmRepMontar();
 }
 // Modo "Cartera Multimarca" (?mm=1): vista solo de Multimarca para coordinación (Amparo, Gracie), por vendedor o todo el equipo
 if(MM_MODE){ document.documentElement.classList.add('mmmode'); document.body.classList.add('sec-mm');
   const h2=document.querySelector('.head h2'); if(h2) h2.textContent='Cartera Multimarca — Equipo MMRECARGA'; }
 
-renderMes(); fillTiendas(); loadLive(); cargarRecarga(); cargarMM(); cargarMotivos(); renderRankingMesTabs(); fillRankingTiendas();
+renderMes(); fillTiendas(); loadLive(); cargarRecarga(); cargarMM(); cargarMotivos(); cargarReemplazos(); renderRankingMesTabs(); fillRankingTiendas();
 </script>
 </body>
 </html>
