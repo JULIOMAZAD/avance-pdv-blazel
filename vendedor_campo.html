@@ -635,7 +635,7 @@ let MM_FILTRO='rojo', MM_VEND='__ALL__', MM_Q=''; let MM_DIST='';
 function mmNd(x){ const s=String(x==null?'':x).replace(/\D/g,''); return s?String(parseInt(s,10)):''; }
 // ===== Motivos de baja (dic 2026): solo AMPARO, GRACIE y COMERCIAL los registran; los demás solo los ven =====
 // Se guardan en el Apps Script (hoja MOTIVOS_BAJA), por cliente (DNI) y por mes. El servidor vuelve a validar quién guarda.
-const MOT_OPC=['MMBLOQUEADO','MMBAJA','CAMBIO DNI','IMPULSADOR','CERRO','VIAJE','OTRO DISTRIBUIDOR','OPERADOR LE DA PREMIO','LE PAGAN'];
+const MOT_OPC=['MMBLOQUEADO','MMBAJA','CAMBIO DNI','IMPULSADOR','CERRO','VIAJE','OTRO DISTRIBUIDOR','OPERADOR LE DA PREMIO','LE PAGAN','CAMPAÑA DE TEMPORADA','DEJAN DE COMPRAR','CHALEQUERO'];
 const MOT_EDITORES=['AMPARO','GRACIE','COMERCIAL'];
 let MM_MOT={}, MM_MOT_OK=false, MM_MOT_FILTRO='';
 function mmUsuario(){ try{ const t=sessionStorage.getItem('blazelToken')||''; let p=t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4)p+='=';
