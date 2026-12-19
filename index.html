@@ -1834,6 +1834,7 @@ function medidor(label,p){
   return gauge(label,pct,meta,av);
 }
 function gaugesRow(struct,total){
+  return ''; // círculos de avance retirados a pedido (dic 2026)
   return `<div class="gauges">`+
     medidor('Portab. Prepago',findProd(struct,['Portabilidad Prepago','Portabiilidad Prepago'])) +
     medidor('Portab. Postpago',findProd(struct,['Portabilidad Postpago','Portabiilidad Postpago'])) +

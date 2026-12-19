@@ -409,6 +409,7 @@ function gauge(label,pct,meta,av){
   </svg><div class="glbl">${label}</div>${nums}</div>`;
 }
 function gaugesRowV(byC,cf){
+  return ''; // círculos de avance retirados a pedido (dic 2026)
   function med(label,names){
     let r=null; for(const n of names){ if(byC[n]){r=byC[n];break;} }
     if(!r) return gauge(label,0,0,0);
