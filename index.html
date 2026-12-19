@@ -690,7 +690,8 @@ window.addEventListener("focus", revisarInactividad);
 
 function abrirVendedor(){
   var f=document.getElementById('vFrame');
-  if(!f.getAttribute('src')) f.setAttribute('src','vendedor.html?v=23');
+  var s=f.getAttribute('src')||'';
+  if(!s || s==='about:blank') f.setAttribute('src','vendedor.html?v=23'); // tras cerrar sesión queda en about:blank: recargar
   showScreen("vendedorScreen");
 }
 function salirVendedor(){
